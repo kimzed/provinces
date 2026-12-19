@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dessinez vos propres provinces françaises</title>
+<meta name="description" content="Les 34 788 communes de France, regroupées selon les liens qui les unissent réellement. Classez les liens, choisissez le nombre de provinces, la carte se redessine.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffffff'/%3E%3Cpath d='M8 7h13l4 5-1 8-5 6H11l-3-7z' fill='%232166ac'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/Lato-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Lato-Black.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=20261219b">
+</head>
+<body>
+<header class="masthead">
+  <h1>Dessinez vos propres provinces</h1>
+  <p>34&#8239;788 communes regroupées selon leurs liens réels. À vous de classer ces liens.</p>
+</header>
+
+<main>
+  <section class="map" aria-label="Carte">
+    <h2 id="mapTitle" class="panel-title">Carte par défaut</h2>
+    <div class="key"><span class="key-name">Indice de cohésion</span><ul id="legend"></ul></div>
+    <div class="key key2"><span class="key-name">Fond</span><ul id="legend2"></ul></div>
+    <canvas id="map" role="img" aria-label="Carte de la France découpée en provinces"></canvas>
+  </section>
+
+  <section class="controls" aria-label="Réglages">
+    <h2><span class="n">1</span>Classez les liens</h2>
+    <p class="hint">Le premier compte le plus. Décochez un lien pour l’exclure.</p>
+    <ol id="ranking"></ol>
+
+    <h2><span class="n">2</span>Nombre de provinces</h2>
+    <div class="count">
+      <input id="count" type="range" min="15" max="50" value="29" aria-labelledby="countOut">
+      <output id="countOut" for="count">29</output>
+    </div>
+
+    <button id="draw" disabled>Chargement des données…</button>
+    <button id="reset" class="ghost" disabled>Revenir à la carte par défaut</button>
+    <p id="status" class="hint" role="status" aria-live="polite"></p>
+
+    <div class="score">
+      <p id="scoreLabel" class="score-label">Score de la carte par défaut</p>
+      <p id="scoreBig" class="score-big">–</p>
+      <p id="scoreRef" class="score-ref"></p>
+    </div>
+    <p class="hint">Moins de provinces : un score plus haut.</p>
+  </section>
+</main>
+
+<footer>
+  <a id="howto" class="howto" href="#">Comment ça marche →</a>
+  <p class="note">Sources : Insee, IGN, SNCF et réseaux régionaux, BANATIC, Meta, ministère de l’Intérieur. Calcul : networkanalysis-ts (MIT). Typographie : Lato (OFL).</p>
+</footer>
+
+<script type="module" src="app.js?v=20261219b"></script>
+</body>
+</html>
