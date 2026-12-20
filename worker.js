@@ -1,7 +1,7 @@
 // Loads the data once, then draws provinces and scores maps on request, off the page's main thread.
-import * as NA from "./vendor/networkanalysis.js?v=20261220x";
-import * as E from "./engine.js?v=20261220x";
-import { fixedMaps } from "./fixed.js?v=20261220x";
+import * as NA from "./vendor/networkanalysis.js?v=20261220w";
+import * as E from "./engine.js?v=20261220w";
+import { fixedMaps } from "./fixed.js?v=20261220w";
 
 let D, G, P; const blobCache = new Map(); // k -> 5 distance-only maps with k provinces
 const gunzip = async (file) =>
@@ -22,7 +22,7 @@ const baseline = (lab, weights) => { // mean score of 5 distance-only maps with 
 
 onmessage = async ({ data: m }) => {
   if (m.type === "init") {
-    const meta = await (await fetch("data/meta.json?v=20261220x")).json();
+    const meta = await (await fetch("data/meta.json?v=20261220w")).json();
     D = await E.loadData(meta, gunzip);
     D.official = {}; // regions, pre-2016 regions, départements: from the commune codes
     for (const [key, f] of Object.entries(fixedMaps(meta.codes))) { D.maps[key] = { lab: f.lab }; D.official[key] = f.names; }
@@ -34,7 +34,8 @@ onmessage = async ({ data: m }) => {
     const out = {};
     for (const key of m.keys) out[key] = describe(D.maps[key].lab, m.weights, D.official[key]);
     if (m.mine) out.mine = describe(m.mine, m.weights);
-    const fair = m.mine ? "mine" : m.keys[0]; out[fair].base = baseline(m.mine || D.maps[fair].lab, m.weights); // only the map on screen
+    for (const key of m.keys) out[key].base = baseline(D.maps[key].lab, m.weights);
+    if (m.mine) out.mine.base = baseline(m.mine, m.weights);
     postMessage({ type: "scores", id: m.id, out });
   } else if (m.type === "draw") {
     const r = E.drawProvinces(NA, D, G, m.weights, m.target, 1, (p) => postMessage({ type: "progress", ...p }));

@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220x";
+import { fixedMaps } from "./fixed.js?v=20261220w";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -45,7 +45,7 @@ const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up 
 const $ = (s) => document.querySelector(s);
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
-const worker = new Worker("worker.js?v=20261220x", { type: "module" });
+const worker = new Worker("worker.js?v=20261220w", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -160,10 +160,10 @@ let countRaf = 0;
 function showScore(to, ms) {
   const el = $("#scoreBig"), from = state.score; state.score = to; cancelAnimationFrame(countRaf);
   if (!Number.isFinite(to)) { el.textContent = "–"; return; }
-  if (!Number.isFinite(from) || reduced() || !ms || from === to) { el.textContent = fr(to); return; }
+  if (!Number.isFinite(from) || reduced() || !ms || from === to) { el.textContent = fr(to, 2); return; }
   const t0 = performance.now();
-  const step = (t) => { const k = Math.min(1, (t - t0) / ms); el.textContent = fr(from + (to - from) * (1 - Math.pow(1 - k, 3)));
-    if (k < 1) countRaf = requestAnimationFrame(step); else el.textContent = fr(to); };
+  const step = (t) => { const k = Math.min(1, (t - t0) / ms); el.textContent = fr(from + (to - from) * (1 - Math.pow(1 - k, 3)), 2);
+    if (k < 1) countRaf = requestAnimationFrame(step); else el.textContent = fr(to, 2); };
   countRaf = requestAnimationFrame(step);
 }
 async function rescore() {
@@ -176,10 +176,11 @@ async function rescore() {
   $("#scoreLabel").textContent = `Score : ${mapInfo(shown)[2].toLowerCase()}`;
   const ms = state.fade, snap = ms && snapshot(); state.fade = 0;
   if (state.reveal) { state.reveal = false; $("#map").classList.remove("fresh"); } // the dim ends as the new map goes in
-  showScore(m.score, ms ? 500 : 300);
-  const g = m.score - m.base, a = Math.abs(g); // vs. distance-only blobs with as many provinces (worker.js, baseline)
-  $("#scoreFair").textContent = Number.isFinite(g) ? `${g >= 0 ? "+" : "−"}${fr(a)} point${a >= 2 ? "s" : ""} de ${g >= 0 ? "mieux" : "moins"} qu’un découpage au hasard par proximité` : "";
-  $("#scoreRef").textContent = mine ? `Régions actuelles, avec votre classement : ${fr(ref.score)}` : "";
+  // The score from 0 to 1: of the links that a distance-only cut with as many provinces leaves outside (worker.js, baseline),
+  // the share this map keeps inside. 0 = no better than plain geography, 1 = every link kept. Fair whatever the number of provinces.
+  const fair = (x) => (x.score - x.base) / (100 - x.base);
+  showScore(fair(m), ms ? 500 : 300);
+  $("#scoreRef").textContent = mine ? `Régions actuelles, avec votre classement : ${fr(fair(ref), 2)}` : "";
   renderCard(); draw();
   if (snap) { const t = reduced() ? Math.min(ms, 150) : ms; fadeGhost(t); $("#legend").animate([{ opacity: 0 }, { opacity: 1 }], { duration: t, easing: EASE }); }
 }
@@ -562,7 +563,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220x")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220w")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();
