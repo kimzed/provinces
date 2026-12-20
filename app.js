@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220y";
+import { fixedMaps } from "./fixed.js?v=20261220x";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -45,7 +45,7 @@ const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up 
 const $ = (s) => document.querySelector(s);
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
-const worker = new Worker("worker.js?v=20261220y", { type: "module" });
+const worker = new Worker("worker.js?v=20261220x", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -177,6 +177,8 @@ async function rescore() {
   const ms = state.fade, snap = ms && snapshot(); state.fade = 0;
   if (state.reveal) { state.reveal = false; $("#map").classList.remove("fresh"); } // the dim ends as the new map goes in
   showScore(m.score, ms ? 500 : 300);
+  const g = m.score - m.base, a = Math.abs(g); // vs. distance-only blobs with as many provinces (worker.js, baseline)
+  $("#scoreFair").textContent = Number.isFinite(g) ? `${g >= 0 ? "+" : "−"}${fr(a)} point${a >= 2 ? "s" : ""} de ${g >= 0 ? "mieux" : "moins"} qu’un découpage au hasard par proximité` : "";
   $("#scoreRef").textContent = mine ? `Régions actuelles, avec votre classement : ${fr(ref.score)}` : "";
   renderCard(); draw();
   if (snap) { const t = reduced() ? Math.min(ms, 150) : ms; fadeGhost(t); $("#legend").animate([{ opacity: 0 }, { opacity: 1 }], { duration: t, easing: EASE }); }
@@ -560,7 +562,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220y")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220x")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();

@@ -81,6 +81,7 @@ main { display: grid; gap: 4px 48px; align-items: start; padding-top: 6px; borde
 .score p { margin: 0; }
 .score-label { font-weight: 700; font-size: 15px; }
 .score-big { font: 900 60px/1.05 var(--sans); letter-spacing: -.02em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.score-fair { font-weight: 700; font-size: 15px; min-height: 1.5em; font-variant-numeric: tabular-nums; }
 .score-ref { color: var(--muted); font-size: 14px; min-height: 1.5em; margin-top: 2px !important; }
 
 /* map */

@@ -242,6 +242,35 @@ export function score(D, lab, weights) {
   return { mean, province: Array.from(province), layers };
 }
 
+// ---- fair comparison: "dumb" maps with the same number of provinces, blobs of nearby communes cut by distance only
+// (k-means on the communes' centres, then made whole by clean). A map's score minus theirs = what it gains over plain geography. ----
+export function centresFromPixels(D, px, W) {
+  const n = D.n, sx = new Float64Array(n), sy = new Float64Array(n), c = new Float64Array(n), X = new Float64Array(n), Y = new Float64Array(n), has = new Uint8Array(n);
+  for (let k = 0; k < px.length; k++) { const a = px[k]; if (a) { sx[a - 1] += k % W; sy[a - 1] += (k / W) | 0; c[a - 1]++; } }
+  for (let i = 0; i < n; i++) if (c[i]) { X[i] = sx[i] / c[i]; Y[i] = sy[i] / c[i]; has[i] = 1; }
+  for (let r = 0, left = 1; r < 50 && left; r++) { left = 0; // a commune too small for a pixel takes a neighbour's place
+    for (let t = 0; t < D.adjA.length; t++) { const a = D.adjA[t], b = D.adjB[t];
+      if (!has[a] && has[b]) { X[a] = X[b]; Y[a] = Y[b]; has[a] = 1; } else if (!has[b] && has[a]) { X[b] = X[a]; Y[b] = Y[a]; has[b] = 1; } else if (!has[a] || !has[b]) left = 1; } }
+  return { X, Y };
+}
+export function blobs(D, P, k, seed) {
+  const { X, Y } = P, n = D.n; let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const cx = [], cy = [], d2 = new Float64Array(n).fill(Infinity), f = (rnd() * n) | 0; cx.push(X[f]); cy.push(Y[f]);
+  while (cx.length < k) { // k-means++ start
+    let tot = 0; const lx = cx[cx.length - 1], ly = cy[cy.length - 1];
+    for (let i = 0; i < n; i++) { const d = (X[i] - lx) ** 2 + (Y[i] - ly) ** 2; if (d < d2[i]) d2[i] = d; tot += d2[i]; }
+    let r = rnd() * tot, i = 0; for (; i < n - 1; i++) { r -= d2[i]; if (r <= 0) break; } cx.push(X[i]); cy.push(Y[i]);
+  }
+  const lab = new Int32Array(n);
+  for (let it = 0; it < 40; it++) {
+    for (let i = 0; i < n; i++) { let b = 0, bd = Infinity; for (let j = 0; j < k; j++) { const d = (X[i] - cx[j]) ** 2 + (Y[i] - cy[j]) ** 2; if (d < bd) { bd = d; b = j; } } lab[i] = b; }
+    const ax = new Float64Array(k), ay = new Float64Array(k), m = new Float64Array(k);
+    for (let i = 0; i < n; i++) { ax[lab[i]] += X[i]; ay[lab[i]] += Y[i]; m[lab[i]]++; }
+    for (let j = 0; j < k; j++) if (m[j]) { cx[j] = ax[j] / m[j]; cy[j] = ay[j] / m[j]; }
+  }
+  return clean(D, lab);
+}
+
 // ---- province statistics: counts are summed per province then divided (exact); the two Filosofi figures cannot be
 // summed, so they are the mean of the communes where Insee publishes them, weighted by population ----
 export function provinceStats(D, lab, U) {
