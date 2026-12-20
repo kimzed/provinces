@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220j";
+import { fixedMaps } from "./fixed.js?v=20261220k";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -43,7 +43,7 @@ const fr = (x, d = 1) => x.toLocaleString("fr-FR", { minimumFractionDigits: d, m
 const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"}"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const worker = new Worker("worker.js?v=20261220j", { type: "module" });
+const worker = new Worker("worker.js?v=20261220k", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -98,12 +98,10 @@ function toggle(k) {
   renderRanking(); rescore(); dirty();
   $("#ranking").querySelectorAll("li")[state.order.indexOf(k)].querySelector("input").focus();
 }
-const isDefault = () => state.shown === REF && state.off.size === 0 && JSON.stringify(state.order) === JSON.stringify(state.ourOrder) && +$("#count").value === DEFAULT_COUNT;
 function dirty() {
   const same = state.drawnWith === JSON.stringify([weights(), +$("#count").value]);
   $("#draw").disabled = !state.ready || same || $("#draw").classList.contains("busy");
   if (!$("#draw").classList.contains("busy")) $("#draw").textContent = state.ready ? "Dessiner mes provinces" : "Chargement des données…";
-  $("#reset").disabled = isDefault();
 }
 
 // ---- worker ----
@@ -149,16 +147,9 @@ $("#draw").onclick = async () => {
   await rescore(); dirty();
   if (matchMedia("(max-width: 899px)").matches) $("#map").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 };
-$("#reset").onclick = () => {
-  state.order = [...state.ourOrder]; state.off = new Set(); state.drawnWith = null; closeCard(false); startMine(); state.shown = REF;
-  $("#count").value = DEFAULT_COUNT; $("#countOut").textContent = DEFAULT_COUNT; $("#status").textContent = "";
-  renderRanking(); renderMaps(); rescore(); dirty();
-};
 
 // ---- legend ----
 if (SUBSTACK_URL) $("#howto").href = SUBSTACK_URL; else $("#howto").addEventListener("click", (e) => e.preventDefault());
-const SVGL = (cls, w) => `<svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h20" stroke="#2b2b2b" stroke-width="${w}" stroke-opacity="${cls ? .75 : .45}" stroke-linecap="round"/></svg>`;
-$("#legend2").innerHTML = `<li>${SVGL(1, 2.2)}autoroute</li><li>${SVGL(0, .9)}liaison principale</li><li><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.8" fill="#fff" stroke="#121212" stroke-width=".9"/></svg>ville de 50 000 habitants ou plus</li>`;
 
 
 // ---- map ----
@@ -207,7 +198,7 @@ function draw() {
     img.data[o] = c[0] * f; img.data[o + 1] = c[1] * f; img.data[o + 2] = c[2] * f; img.data[o + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
-  // order: fills, roads (only over land), province borders, city dots, labels
+  // order: fills, province borders, labels (no background layer since 2026-12-20, owner)
   const bg = state.background;
   const trace = (list) => { ctx.beginPath(); for (const l of list) { ctx.moveTo(l[0], l[1]); for (let j = 2; j < l.length; j += 2) ctx.lineTo(l[j], l[j + 1]); } ctx.stroke(); };
   if (bg) {
@@ -342,13 +333,12 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220j")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220k")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();
   const gz = async (f) => new Response((await fetch(`data/${f}`)).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   state.pixels = new Uint16Array(await gz(state.meta.files.pixels.file));
-  fetch("data/background.json.gz").then(async (r) => { state.background = JSON.parse(new TextDecoder().decode(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); draw(); }).catch(() => {});
   for (const [key, f] of Object.entries(fixedMaps(state.meta.codes))) state.maps[key] = { lab: f.lab };
   for (const key of ["v2", "lisnard"]) state.maps[key] = { lab: new Int32Array(await gz(state.meta.maps[key].file)) };
   startMine(); renderMaps(); renderCard();

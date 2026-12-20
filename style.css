@@ -63,15 +63,12 @@ main { display: grid; gap: 4px 48px; align-items: start; padding-top: 6px; borde
 .count input { flex: 1; accent-color: var(--accent); height: 40px; margin: 0; }
 .count output { font: 900 28px/1 var(--sans); width: 1.7em; text-align: right; font-variant-numeric: tabular-nums; }
 
-#draw, #reset { width: 100%; min-height: 48px; padding: 11px; font: 700 16px/1.2 var(--sans); border-radius: 3px; cursor: pointer; transition: background-color .15s, transform .15s var(--ease), border-color .15s; }
+#draw { width: 100%; min-height: 48px; padding: 11px; font: 700 16px/1.2 var(--sans); border-radius: 3px; cursor: pointer; transition: background-color .15s, transform .15s var(--ease), border-color .15s; }
 #draw { margin-top: 16px; color: #fff; background: var(--ink); border: 2px solid var(--ink); }
 #draw:hover:not(:disabled) { background: #333; border-color: #333; }
 #draw:disabled { background: #e6e6e6; border-color: #e6e6e6; color: #5c5c5c; cursor: default; }
 #draw.busy { cursor: progress; }
-#reset { margin-top: 8px; color: var(--ink); background: #fff; border: 2px solid var(--ink); }
-#reset:hover:not(:disabled) { background: var(--wash); }
-#reset:disabled { color: #767676; border-color: var(--rule); cursor: default; }
-#draw:active:not(:disabled), #reset:active:not(:disabled) { transform: translateY(1px); }
+#draw:active:not(:disabled) { transform: translateY(1px); }
 #status { min-height: 1.5em; }
 
 .score { border-top: 1px solid var(--rule); margin-top: 12px; padding-top: 10px; }
@@ -101,7 +98,7 @@ footer { margin-top: 28px; padding-top: 14px; padding-bottom: 40px; border-top: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; }
   .sw .track::after { transition: none; }
-  #ranking button:active:not(:disabled), #draw:active:not(:disabled), #reset:active:not(:disabled) { transform: none; }
+  #ranking button:active:not(:disabled), #draw:active:not(:disabled) { transform: none; }
 }
 
 /* v2: intro, chips, tooltip */
