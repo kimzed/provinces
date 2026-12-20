@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220l";
+import { fixedMaps } from "./fixed.js?v=20261220m";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -43,7 +43,9 @@ const fr = (x, d = 1) => x.toLocaleString("fr-FR", { minimumFractionDigits: d, m
 const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"}"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const worker = new Worker("worker.js?v=20261220l", { type: "module" });
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+const worker = new Worker("worker.js?v=20261220m", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -55,21 +57,41 @@ let msgId = 0;
 // Layers switched off weigh 0 and sit below the active ones; the active ones, ranked 1..n, weigh n..1.
 const active = () => state.order.filter((k) => !state.off.has(k));
 function weights() { const w = {}, a = active(); state.order.forEach((k) => (w[k] = 0)); a.forEach((k, r) => (w[k] = a.length - r)); return w; }
-function renderRanking() {
-  const ol = $("#ranking"), a = active(), n = a.length; ol.innerHTML = "";
+function renderRanking(focus) {
+  const ol = $("#ranking"), a = active(), n = a.length;
+  // before the rebuild, remember where each row is and how long its bar is, so the new rows can slide and grow from there
+  const was = {};
+  ol.querySelectorAll("li").forEach((li) => { was[li.dataset.k] = { top: li.getBoundingClientRect().top, w: li.style.getPropertyValue("--w") }; });
+  ol.innerHTML = "";
   state.order.forEach((k, r) => {
     const on = !state.off.has(k), li = document.createElement("li");
-    li.style.setProperty("--w", on ? n - r : 0); li.classList.toggle("off", !on);
+    li.dataset.k = k; li.style.setProperty("--w", on ? n - r : 0); li.classList.toggle("off", !on);
     const open = state.def === k;
     li.innerHTML = `<span class="w">${on ? n - r : "–"}</span><span class="name">${LAYERS[k]}<button class="info" aria-label="Qu’est-ce que « ${LAYERS[k]} » ?" aria-expanded="${open}">i</button></span>
       <label class="sw"><input type="checkbox" ${on ? "checked" : ""} ${on && n === 1 ? "disabled" : ""} aria-label="Utiliser « ${LAYERS[k]} »"><span class="track"></span></label>
-      <button class="mv" aria-label="Monter « ${LAYERS[k]} »" ${!on || r === 0 ? "disabled" : ""}>${CHEV(true)}</button><button class="mv" aria-label="Descendre « ${LAYERS[k]} »" ${!on || r === n - 1 ? "disabled" : ""}>${CHEV(false)}</button><p class="def" ${open ? "" : "hidden"}>${DEFS[k]}</p>`;
+      <button class="mv" aria-label="Monter « ${LAYERS[k]} »" ${!on || r === 0 ? "disabled" : ""}>${CHEV(true)}</button><button class="mv" aria-label="Descendre « ${LAYERS[k]} »" ${!on || r === n - 1 ? "disabled" : ""}>${CHEV(false)}</button><div class="defw${open ? " open" : ""}"><div class="defi"><p class="def">${DEFS[k]}</p></div></div>`;
     const [up, down] = li.querySelectorAll("button.mv");
-    li.querySelector(".info").onclick = () => { state.def = open ? null : k; renderRanking(); };
+    li.querySelector(".info").onclick = () => { // opened and closed in place, so the reveal can play
+      state.def = state.def === k ? null : k;
+      ol.querySelectorAll("li").forEach((x) => { const o = x.dataset.k === state.def; x.querySelector(".defw").classList.toggle("open", o); x.querySelector(".info").setAttribute("aria-expanded", o); });
+    };
     up.onclick = () => move(r, -1); down.onclick = () => move(r, 1);
     li.querySelector("input").onchange = () => toggle(k);
     ol.append(li);
   });
+  if (focus) { // keep the keyboard on the button that was pressed, now in its new row
+    const li = ol.querySelectorAll("li")[focus.row], b = li && li.querySelectorAll("button.mv");
+    (b && (!b[focus.btn].disabled ? b[focus.btn] : b[1 - focus.btn]))?.focus({ preventScroll: true });
+  }
+  if (reduced() || !Object.keys(was).length) return;
+  const rows = [...ol.querySelectorAll("li")], grow = [];
+  for (const li of rows) {
+    const o = was[li.dataset.k]; if (!o) continue;
+    const dy = o.top - li.getBoundingClientRect().top;
+    if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 200, easing: EASE });
+    if (o.w !== li.style.getPropertyValue("--w")) { grow.push([li, li.style.getPropertyValue("--w")]); li.style.setProperty("--w", o.w); }
+  }
+  if (grow.length) { ol.offsetWidth; requestAnimationFrame(() => grow.forEach(([li, w]) => li.style.setProperty("--w", w))); }
 }
 function renderPresets() {
   const box = $("#presets"); box.innerHTML = "<span class=\"hint\">Départ rapide :</span>";
@@ -83,13 +105,13 @@ function renderMaps() {
   const box = $("#maps"); box.innerHTML = "";
   for (const [key, label] of MAPS) {
     const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", state.shown === key);
-    b.onclick = () => { state.shown = key; closeCard(false); renderMaps(); rescore(); dirty(); };
+    b.onclick = () => { if (key !== state.shown) state.fade = 250; state.shown = key; closeCard(false); renderMaps(); rescore(); dirty(); };
     box.append(b);
   }
 }
 function move(r, d) {
   [state.order[r], state.order[r + d]] = [state.order[r + d], state.order[r]];
-  renderRanking(); rescore(); dirty();
+  renderRanking({ row: r + d, btn: d < 0 ? 0 : 1 }); rescore(); dirty();
 }
 function toggle(k) {
   const was = state.order.indexOf(k); state.order.splice(was, 1);
@@ -119,6 +141,31 @@ const START_TITLE = "Notre carte de départ";
 const mapInfo = (key) => { const x = MAPS.find((m) => m[0] === key); return key === "mine" && !state.drawnWith ? [x[0], x[1], START_TITLE, x[3]] : x; };
 const startMine = () => { state.mine = { lab: state.maps.v2.lab }; state.maps.mine = state.mine; };
 // The map on screen is the visitor's (after a draw) or the default one; both are re-scored under the current ranking.
+// Crossfade: the old pixels are copied onto a canvas laid over the map, the new map is drawn underneath, the copy fades out.
+let ghostAnim = null;
+function snapshot() {
+  const cv = $("#map"), g = $("#ghost"); if (!state.painted) return false;
+  g.width = cv.width; g.height = cv.height; const c = g.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, g.width, g.height); // opaque, so the new map cannot show through outside the old one
+  c.globalAlpha = +getComputedStyle(cv).opacity; c.drawImage(cv, 0, 0); // the busy dim is baked in: the fade starts exactly from what was on screen
+  ghostAnim?.cancel(); g.style.opacity = 1; g.hidden = false; return true;
+}
+function fadeGhost(ms) {
+  const g = $("#ghost"), from = +g.style.opacity || 1;
+  ghostAnim?.cancel(); ghostAnim = g.animate([{ opacity: from }, { opacity: 0 }], { duration: ms, easing: EASE, fill: "forwards" });
+  const a = ghostAnim; a.onfinish = () => { if (ghostAnim === a) { g.hidden = true; ghostAnim = null; } };
+}
+// The big score counts from its old value to the new one (only the end value stays in the page once it stops).
+let countRaf = 0;
+function showScore(to, ms) {
+  const el = $("#scoreBig"), from = state.score; state.score = to; cancelAnimationFrame(countRaf);
+  if (!Number.isFinite(to)) { el.textContent = "–"; return; }
+  if (!Number.isFinite(from) || reduced() || !ms || from === to) { el.textContent = fr(to); return; }
+  const t0 = performance.now();
+  const step = (t) => { const k = Math.min(1, (t - t0) / ms); el.textContent = fr(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) countRaf = requestAnimationFrame(step); else el.textContent = fr(to); };
+  countRaf = requestAnimationFrame(step);
+}
 async function rescore() {
   if (!state.ready) return;
   const shown = state.shown, mine = shown === "mine";
@@ -127,14 +174,18 @@ async function rescore() {
   for (const key of Object.keys(r.out)) state.maps[key] = { ...state.maps[key], ...r.out[key] };
   const m = state.maps[shown], ref = state.maps[REF];
   $("#scoreLabel").textContent = `Score : ${mapInfo(shown)[2].toLowerCase()}`;
-  $("#scoreBig").textContent = Number.isFinite(m.score) ? fr(m.score) : "–";
+  const ms = state.fade, snap = ms && snapshot(); state.fade = 0;
+  if (state.reveal) { state.reveal = false; $("#map").classList.remove("fresh"); } // the dim ends as the new map goes in
+  showScore(m.score, ms ? 500 : 300);
   $("#scoreRef").textContent = mine ? `Régions actuelles, avec votre classement : ${fr(ref.score)}` : "";
   renderCard(); draw();
+  if (snap) { const t = reduced() ? Math.min(ms, 150) : ms; fadeGhost(t); $("#legend").animate([{ opacity: 0 }, { opacity: 1 }], { duration: t, easing: EASE }); }
 }
 
 $("#count").oninput = () => { $("#countOut").textContent = $("#count").value; dirty(); };
 $("#draw").onclick = async () => {
   const target = +$("#count").value, key = JSON.stringify([weights(), target]);
+  $("#map").classList.add("fresh");
   $("#draw").disabled = true; $("#draw").classList.add("busy"); $("#draw").textContent = "Calcul en cours…"; $("#status").textContent = "Dessin en cours…";
   const t0 = performance.now();
   const r = await ask({ type: "draw", weights: weights(), target });
@@ -143,7 +194,7 @@ $("#draw").onclick = async () => {
   $("#status").textContent = (r.k === target ? `${r.k} provinces` : `${r.k} provinces, le plus proche de ${target} que l’algorithme ait donné`) +
     ` en ${((performance.now() - t0) / 1000).toFixed(0)} s.`;
   $("#draw").classList.remove("busy");
-  $("#map").classList.add("fresh");
+  state.fade = 400; state.reveal = true;
   await rescore(); dirty();
   if (matchMedia("(max-width: 899px)").matches) $("#map").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 };
@@ -244,7 +295,8 @@ function draw() {
   }
   const [, , title, unit] = mapInfo(state.shown);
   $("#mapTitle").textContent = `${title} : ${U} ${unit}`;
-  cv.classList.remove("fresh");
+  state.painted = true;
+  if (cv.classList.contains("waiting")) { cv.classList.remove("waiting"); $("#loading").classList.add("done"); }
   cv.setAttribute("aria-label", `${title} : la France en ${U} ${unit}, colorées selon leur indice de cohésion`);
 }
 // hover (mouse) or click/tap: name, population and score of the province under the pointer
@@ -333,12 +385,16 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220l")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220m")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();
   const gz = async (f) => new Response((await fetch(`data/${f}`)).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  { const cv = $("#map"); cv.width = state.meta.width; cv.height = state.meta.height; } // reserves the map's space
   state.pixels = new Uint16Array(await gz(state.meta.files.pixels.file));
+  { const cv = $("#map"), ctx = cv.getContext("2d"), img = ctx.createImageData(cv.width, cv.height), px = state.pixels; // France as a pale silhouette while the rest loads
+    for (let i = 0; i < px.length; i++) if (px[i]) { img.data.set([232, 232, 232, 255], 4 * i); }
+    ctx.putImageData(img, 0, 0); cv.classList.add("waiting"); $("#loading").classList.add("silhouette"); state.painted = true; state.fade = 300; }
   fetch("data/background.json.gz").then(async (r) => { state.background = JSON.parse(new TextDecoder().decode(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); draw(); }).catch(() => {});
   for (const [key, f] of Object.entries(fixedMaps(state.meta.codes))) state.maps[key] = { lab: f.lab };
   for (const key of ["v2", "lisnard"]) state.maps[key] = { lab: new Int32Array(await gz(state.meta.maps[key].file)) };

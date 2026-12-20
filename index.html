@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffffff'/%3E%3Cpath d='M8 7h13l4 5-1 8-5 6H11l-3-7z' fill='%232166ac'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/Lato-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Lato-Black.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=20261220l">
+<link rel="stylesheet" href="style.css?v=20261220m">
 </head>
 <body>
 <header class="masthead">
@@ -25,6 +25,8 @@
     <div class="view open">
       <div class="stage">
         <canvas id="map" role="img" aria-label="Carte de la France découpée en provinces"></canvas>
+        <canvas id="ghost" hidden aria-hidden="true"></canvas>
+        <div id="loading" class="loading" aria-hidden="true"><span>Chargement de la carte…</span></div>
         <div id="tip" class="tip" role="status" hidden></div>
       </div>
       <aside id="card" class="card" aria-labelledby="cardTitle" aria-live="polite"></aside>
@@ -68,6 +70,6 @@
   <p class="note">Sources : Insee, IGN, SNCF et réseaux régionaux, BANATIC, Meta, ministère de l’Intérieur. Calcul : networkanalysis-ts (MIT). Typographie : Lato (OFL).</p>
 </footer>
 
-<script type="module" src="app.js?v=20261220l"></script>
+<script type="module" src="app.js?v=20261220m"></script>
 </body>
 </html>
