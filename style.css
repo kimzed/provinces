@@ -106,7 +106,7 @@ footer { margin-top: 28px; padding-top: 14px; padding-bottom: 40px; border-top: 
 
 /* v2: intro, chips, tooltip */
 .intro { border: 1px solid var(--rule); border-radius: 4px; padding: 10px 14px; margin-top: 22px; background: var(--wash); }
-.intro summary, .more summary { cursor: pointer; font-weight: 700; }
+.intro summary { cursor: pointer; font-weight: 700; }
 .intro p { margin: 8px 0 0; font-size: 14.5px; line-height: 1.45; }
 .controls .intro + h2 { margin-top: 28px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
@@ -118,8 +118,6 @@ footer { margin-top: 28px; padding-top: 14px; padding-bottom: 40px; border-top: 
 #map { cursor: crosshair; }
 .tip { position: absolute; z-index: 2; pointer-events: none; background: #fff; border: 1px solid var(--ink); border-radius: 3px; padding: 6px 10px; font-size: 14px; line-height: 1.35; box-shadow: 0 2px 8px rgba(0,0,0,.18); white-space: nowrap; }
 .tip b { display: block; font-size: 15px; }
-.more { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
-.more label { display: block; margin-top: 8px; cursor: pointer; }
 
 /* details card */
 .view { display: block; }

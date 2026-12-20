@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220i";
+import { fixedMaps } from "./fixed.js?v=20261220j";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -43,7 +43,7 @@ const fr = (x, d = 1) => x.toLocaleString("fr-FR", { minimumFractionDigits: d, m
 const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"}"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const worker = new Worker("worker.js?v=20261220i", { type: "module" });
+const worker = new Worker("worker.js?v=20261220j", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -223,10 +223,10 @@ function draw() {
   }
   // labels: every province gets its name, biggest first. A name that would overlap is moved (up, down, aside) to a free spot;
   // if none is free it is still written, smaller, up to 50 provinces; beyond (départements) it is left out. Hover or click always gives the name.
-  // The population line is optional (checkbox "Plus de détails").
+  // Names only on the map: population and the rest are in the card on hover.
   ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
   const placed = [], hit = (r) => placed.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
-  const fn = (w, s) => `${w} ${px1(s)}px ${FONT}`, showPop = $("#showPop").checked;
+  const fn = (w, s) => `${w} ${px1(s)}px ${FONT}`, showPop = false;
   for (const u of m.names.map((_, i) => i).sort((a, b) => m.names[b].people - m.names[a].people)) {
     const p = m.names[u], i = p.seat; if (!g.sn[i]) continue;
     const x0 = g.sx[i] / g.sn[i], y0 = g.sy[i] / g.sn[i], dark = cls[u] === 0 || cls[u] === 4;
@@ -284,7 +284,6 @@ $("#map").addEventListener("click", (e) => { // a click or tap opens the details
   tip.hidden = true; openCard(m.lab[a - 1], e);
 });
 $("#map").addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") tip.hidden = true; });
-$("#showPop").onchange = () => draw();
 let lastW = 0;
 new ResizeObserver(() => { const w = $("#map").clientWidth; if (Math.abs(w - lastW) > 8) { lastW = w; draw(); } }).observe($("#map"));
 document.fonts?.ready.then(() => draw());
@@ -343,7 +342,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220i")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220j")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();
