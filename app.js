@@ -19,7 +19,7 @@ function classes(scores) {
 // Maps one can look at: [key, button, title, unit].
 const MAPS = [["regions", "Régions actuelles", "Régions actuelles", "régions"], ["old", "Avant 2016", "Régions d’avant 2016", "régions"],
   ["depts", "Départements", "Départements", "départements"], ["lisnard", "Lisnard", "Carte Lisnard", "provinces"],
-  ["melenchon", "Mélenchon", "Écorégions LFI (carte montrée en juillet 2026)", "écorégions"], ["v2", "Notre carte", "Notre carte", "provinces"], ["mine", "Ma carte", "Votre carte", "provinces"]];
+  ["melenchon", "Mélenchon", "Écorégions LFI (carte montrée en juillet 2026)", "écorégions"], ["mine", "Ma carte", "Votre carte", "provinces"]];
 // Rankings ready to use: layers in order, the others switched off. The reasons are in README.md.
 const PRESETS = [["Économie", ["commuting", "alliances", "roads", "trains"]], ["Humain", ["friends", "moving", "school", "votes"]],
   ["Transports", ["trains", "roads", "commuting"]]];
@@ -69,7 +69,6 @@ function renderPresets() {
 function renderMaps() {
   const box = $("#maps"); box.innerHTML = "";
   for (const [key, label] of MAPS) {
-    if (key === "mine" && !state.mine) continue;
     const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", state.shown === key);
     b.onclick = () => { state.shown = key; renderMaps(); rescore(); dirty(); };
     box.append(b);
@@ -104,7 +103,10 @@ worker.onmessage = ({ data: m }) => {
   if (pending[m.id]) { pending[m.id](m); delete pending[m.id]; }
 };
 
-const mapInfo = (key) => MAPS.find((x) => x[0] === key);
+// "Ma carte" starts as our 29-province map until the visitor draws their own.
+const START_TITLE = "Notre carte de départ";
+const mapInfo = (key) => { const x = MAPS.find((m) => m[0] === key); return key === "mine" && !state.drawnWith ? [x[0], x[1], START_TITLE, x[3]] : x; };
+const startMine = () => { state.mine = { lab: state.maps.v2.lab }; state.maps.mine = state.mine; };
 // The map on screen is the visitor's (after a draw) or the default one; both are re-scored under the current ranking.
 async function rescore() {
   if (!state.ready) return;
@@ -135,7 +137,7 @@ $("#draw").onclick = async () => {
   if (matchMedia("(max-width: 899px)").matches) $("#map").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 };
 $("#reset").onclick = () => {
-  state.order = [...state.ourOrder]; state.off = new Set(); state.mine = null; delete state.maps.mine; state.drawnWith = null; state.shown = REF;
+  state.order = [...state.ourOrder]; state.off = new Set(); state.drawnWith = null; startMine(); state.shown = REF;
   $("#count").value = DEFAULT_COUNT; $("#countOut").textContent = DEFAULT_COUNT; $("#status").textContent = "";
   renderRanking(); renderMaps(); rescore(); dirty();
 };
@@ -273,6 +275,7 @@ document.fonts?.ready.then(() => draw());
   fetch("data/background.json.gz").then(async (r) => { state.background = JSON.parse(new TextDecoder().decode(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); draw(); }).catch(() => {});
   for (const [key, f] of Object.entries(fixedMaps(state.meta.codes))) state.maps[key] = { lab: f.lab };
   for (const key of ["v2", "lisnard"]) state.maps[key] = { lab: new Int32Array(await gz(state.meta.maps[key].file)) };
+  startMine(); renderMaps();
   $("#status").textContent = "Chargement des huit couches (environ 12 Mo)…";
   worker.postMessage({ type: "init" });
 })();
