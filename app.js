@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220n";
+import { fixedMaps } from "./fixed.js?v=20261220z";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -45,7 +45,7 @@ const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up 
 const $ = (s) => document.querySelector(s);
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
-const worker = new Worker("worker.js?v=20261220n", { type: "module" });
+const worker = new Worker("worker.js?v=20261220z", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -204,107 +204,260 @@ if (SUBSTACK_URL) $("#howto").href = SUBSTACK_URL; else $("#howto").addEventList
 
 
 // ---- map ----
-// Province borders and label anchors are worked out once per map; the colours are applied at each draw.
+// The view is the part of the map on screen: its top-left corner (ox, oy) in grid pixels and the zoom z (1 = all of France).
+// The colours are painted once per change onto an off-screen W×H canvas (paintColours); render() then only composites it,
+// draws the lines and the names for the current view, so panning and zooming stay cheap.
+const ZMAX = 8, view = { z: 1, ox: 0, oy: 0 };
+const zoomed = () => view.z > 1;
+function clampView() {
+  const { width: W, height: H } = state.meta;
+  view.z = Math.min(ZMAX, Math.max(1, view.z)); if (view.z < 1.015) view.z = 1;
+  view.ox = Math.min(Math.max(view.ox, 0), W - W / view.z); view.oy = Math.min(Math.max(view.oy, 0), H - H / view.z);
+}
+// Centre of each commune's pixels, worked out once.
+function centres() {
+  if (state.centres) return state.centres;
+  const { width: W, height: H, n } = state.meta, px = state.pixels, x = new Float64Array(n), y = new Float64Array(n), c = new Uint32Array(n);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const a = px[j * W + i]; if (a) { x[a - 1] += i + .5; y[a - 1] += j + .5; c[a - 1]++; } }
+  for (let i = 0; i < n; i++) if (c[i]) { x[i] /= c[i]; y[i] /= c[i]; }
+  return (state.centres = { x, y, n: c });
+}
+// Towns of 1 000 people or more, biggest first, each at the centre of its pixels; a big city sits on its dot of the background map when there is one.
+function towns() {
+  if (state.towns) return state.towns;
+  if (!state.people || !state.bgDone || !state.pixels) return null;
+  const c = centres(), P = state.people, ids = [], dots = state.background?.c || [], used = new Set();
+  for (let i = 0; i < P.length; i++) if (P[i] >= 1000 && c.n[i]) ids.push(i);
+  ids.sort((a, b) => P[b] - P[a]);
+  const x = new Float32Array(ids.length), y = new Float32Array(ids.length), r = new Float32Array(ids.length);
+  ids.forEach((i, t) => {
+    x[t] = c.x[i]; y[t] = c.y[i]; let best = -1, bd = 16;
+    dots.forEach((d, k) => { const dd = (d[0] - c.x[i]) ** 2 + (d[1] - c.y[i]) ** 2; if (dd < bd && !used.has(k)) { bd = dd; best = k; } });
+    if (best >= 0) { used.add(best); x[t] = dots[best][0]; y[t] = dots[best][1]; r[t] = [1.8, 2.6, 3.6][dots[best][2]]; }
+  });
+  return (state.towns = { i: Int32Array.from(ids), x, y, r });
+}
+// Smallest town named at a given zoom: big cities from about 2×, 10 000 and more from about 4×, then smaller ones as there is room.
+const townMin = (z) => (z < 1.9 ? Infinity : z < 3.8 ? 50000 : z < 5.2 ? 10000 : z < 6.6 ? 4000 : 1500);
+
+// Province borders as segments along the pixel edges, worked out once per map (a line keeps its width at any zoom).
 const geomCache = new WeakMap();
-function geometry(lab, r) {
-  let g = geomCache.get(lab); if (!g) { g = { r: {} }; geomCache.set(lab, g); }
+function geometry(lab) {
+  let g = geomCache.get(lab); if (g) return g;
+  const { width: W, height: H } = state.meta, px = state.pixels, seg = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const a = px[y * W + x]; if (!a) continue;
+    const rt = x + 1 < W ? px[y * W + x + 1] : 0, dn = y + 1 < H ? px[(y + 1) * W + x] : 0;
+    if (rt && lab[rt - 1] !== lab[a - 1]) seg.push(x + 1, y, x + 1, y + 1);
+    if (dn && lab[dn - 1] !== lab[a - 1]) seg.push(x, y + 1, x + 1, y + 1);
+  }
+  geomCache.set(lab, (g = Float32Array.from(seg))); return g;
+}
+function paintColours(m, cls, sel) {
   const { width: W, height: H } = state.meta, px = state.pixels;
-  if (!g.sn) {
-    g.sx = new Float64Array(state.meta.n); g.sy = new Float64Array(state.meta.n); g.sn = new Float64Array(state.meta.n);
-    const edge = [];
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const a = px[y * W + x]; if (!a) continue;
-      g.sx[a - 1] += x; g.sy[a - 1] += y; g.sn[a - 1]++;
-      const rt = x + 1 < W ? px[y * W + x + 1] : 0, dn = y + 1 < H ? px[(y + 1) * W + x] : 0;
-      if ((rt && lab[rt - 1] !== lab[a - 1]) || (dn && lab[dn - 1] !== lab[a - 1])) edge.push(y * W + x);
-    }
-    g.edge = edge;
+  let c = state.col;
+  if (!c) { const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const ctx = cv.getContext("2d"); c = state.col = { cv, ctx, img: ctx.createImageData(W, H) }; }
+  const d = c.img.data; // outside France stays transparent
+  for (let i = 0; i < W * H; i++) {
+    const a = px[i]; if (!a) continue;
+    const u = m.lab[a - 1], f = FILL[cls[u]] || NODATA, o = 4 * i, k = u === sel ? .8 : 1; // the province whose card is open is a little darker
+    d[o] = f[0] * k; d[o + 1] = f[1] * k; d[o + 2] = f[2] * k; d[o + 3] = 255;
   }
-  if (!g.r[r]) { // borders get thicker as the map is shrunk, so they stay visible on a phone
-    const mask = new Uint8Array(W * H);
-    for (const i of g.edge) { const x = i % W, y = (i - x) / W;
-      for (let dy = -r + 1; dy <= r; dy++) for (let dx = -r + 1; dx <= r; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && px[Y * W + X]) mask[Y * W + X] = 1; } }
-    const bc = document.createElement("canvas"); bc.width = W; bc.height = H;
-    const bctx = bc.getContext("2d"), bi = bctx.createImageData(W, H);
-    for (let i = 0; i < W * H; i++) if (mask[i]) { const o = 4 * i; bi.data[o] = BORDER[0]; bi.data[o + 1] = BORDER[1]; bi.data[o + 2] = BORDER[2]; bi.data[o + 3] = 255; }
-    bctx.putImageData(bi, 0, 0);
-    g.r[r] = bc;
-  }
-  return g;
+  c.ctx.putImageData(c.img, 0, 0);
 }
 
 function draw() {
   const m = state.maps[state.shown]; if (!m?.lab || !m.names) return;
-  const { width: W, height: H } = state.meta, px = state.pixels, U = m.names.length;
-  const cv = $("#map"); cv.width = W; cv.height = H;
-  const k = W / Math.max(240, cv.clientWidth), px1 = (n) => n * k, small = cv.clientWidth < 560;
-  const g = geometry(m.lab, Math.max(1, Math.round(k * 0.4)));
-  const borders = g.r[Math.max(1, Math.round(k * 0.4))];
+  const U = m.names.length, cv = $("#map");
   const sc = classes(m.names.map((p) => p.score)), cls = m.names.map((p) => sc.of(p.score));
   $("#legend").innerHTML = sc.labels.map((t, i) => `<li><i style="background:${CLASS_COLOURS[sc.idx[i]]}"></i>${t}</li>`).join("") + (cls.includes(-1) ? `<li><i style="background:#e8e8e8"></i>sans donnée</li>` : "");
-  const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H), sel = state.sel?.key === state.shown ? state.sel.u : -1;
-  for (let i = 0; i < W * H; i++) {
-    const a = px[i]; if (!a) continue;
-    const u = m.lab[a - 1], c = FILL[cls[u]] || NODATA, o = 4 * i, f = u === sel ? .8 : 1; // the province whose card is open is a little darker
-    img.data[o] = c[0] * f; img.data[o + 1] = c[1] * f; img.data[o + 2] = c[2] * f; img.data[o + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  // order: fills, roads (only over land), province borders, city dots, labels
-  const bg = state.background;
-  const trace = (list) => { ctx.beginPath(); for (const l of list) { ctx.moveTo(l[0], l[1]); for (let j = 2; j < l.length; j += 2) ctx.lineTo(l[j], l[j + 1]); } ctx.stroke(); };
-  if (bg) {
-    ctx.save(); ctx.globalCompositeOperation = "source-atop"; ctx.lineCap = ctx.lineJoin = "round";
-    ctx.strokeStyle = `rgba(43,43,43,${small ? .25 : .4})`; ctx.lineWidth = px1(.45); trace(bg.p);
-    ctx.strokeStyle = `rgba(43,43,43,${small ? .5 : .7})`; ctx.lineWidth = px1(.9); trace(bg.a);
-    ctx.restore();
-  }
-  ctx.drawImage(borders, 0, 0);
-  if (bg) {
-    ctx.fillStyle = "#fff"; ctx.strokeStyle = INK; ctx.lineWidth = px1(.9);
-    for (const [x, y, sz] of bg.c) { ctx.beginPath(); ctx.arc(x, y, px1([1.8, 2.6, 3.6][sz] * (small ? .8 : 1)), 0, 7); ctx.fill(); ctx.stroke(); }
-  }
-  // labels: every province gets its name, biggest first. A name that would overlap is moved (up, down, aside) to a free spot;
-  // if none is free it is still written, smaller, up to 50 provinces; beyond (départements) it is left out. Hover or click always gives the name.
-  // Names only on the map: population and the rest are in the card on hover.
-  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
-  const placed = [], hit = (r) => placed.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
-  const fn = (w, s) => `${w} ${px1(s)}px ${FONT}`, showPop = false;
-  for (const u of m.names.map((_, i) => i).sort((a, b) => m.names[b].people - m.names[a].people)) {
-    const p = m.names[u], i = p.seat; if (!g.sn[i]) continue;
-    const x0 = g.sx[i] / g.sn[i], y0 = g.sy[i] / g.sn[i], dark = cls[u] === 0 || cls[u] === 4;
-    const pop = `${fr(p.people / 1e6)}\u202fM`;
-    let done = null;
-    for (const scale of [1, .8]) {
-      const nameS = (small ? 10.5 : 13) * scale, popS = (small ? 9.5 : 12) * scale;
-      ctx.font = fn(700, nameS); const wn = ctx.measureText(p.name).width;
-      ctx.font = fn(400, popS); const wp = ctx.measureText(pop).width;
-      const half = Math.max(wn, showPop ? wp : 0) / 2 + px1(4), W = ctx.canvas.width, H = ctx.canvas.height;
-      for (const [dx, dy] of [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-        const x = Math.min(Math.max(x0 + dx * (half + px1(2)), half), W - half), y = Math.min(Math.max(y0 + dy * px1(nameS + 4), px1(nameS + 2)), H - px1(popS + 16));
-        const w = half - px1(2.5), r = [x - w, y - px1(nameS), x + w, y + (showPop ? px1(popS + 3) : px1(2))];
-        if (!hit(r)) { done = { x, y, r, nameS, popS }; break; }
-      }
-      if (done || scale < 1 || m.names.length > 50) break;
-    }
-    if (!done) { if (m.names.length > 50) continue; // forced (fits nowhere): the small size at its own spot
-      const nameS = (small ? 10.5 : 13) * .8; done = { x: x0, y: y0, r: [0, 0, 0, 0], nameS, popS: (small ? 9.5 : 12) * .8 }; }
-    placed.push(done.r);
-    ctx.fillStyle = dark ? "#fff" : INK; ctx.strokeStyle = dark ? "rgba(18,18,18,.9)" : "rgba(255,255,255,.92)"; ctx.lineWidth = px1(dark ? 2.5 : 3);  // white names get a dark halo, as on the poster
-    ctx.font = fn(700, done.nameS); ctx.strokeText(p.name, done.x, done.y); ctx.fillText(p.name, done.x, done.y);
-    if (showPop) { const dy = px1(done.nameS + 1.5); ctx.font = fn(400, done.popS); ctx.strokeText(pop, done.x, done.y + dy); ctx.fillText(pop, done.x, done.y + dy); }
-  }
+  paintColours(m, cls, state.sel?.key === state.shown ? state.sel.u : -1);
+  state.cur = { m, cls }; render();
   const [, , title, unit] = mapInfo(state.shown);
   $("#mapTitle").textContent = `${title} : ${U} ${unit}`;
   state.painted = true;
   if (cv.classList.contains("waiting")) { cv.classList.remove("waiting"); $("#loading").classList.add("done"); }
   cv.setAttribute("aria-label", `${title} : la France en ${U} ${unit}, colorées selon leur indice de cohésion`);
 }
+
+const textW = new Map();
+function render() {
+  const cur = state.cur; if (!cur || !state.col) return;
+  const { m, cls } = cur, { width: W, height: H } = state.meta, cv = $("#map"), ctx = cv.getContext("2d");
+  clampView();
+  const z = view.z, ox = view.ox, oy = view.oy;
+  // All of France: the W×H backing store as before. Zoomed in: the size on screen × devicePixelRatio, so text and lines stay sharp.
+  const cssW = Math.max(240, cv.clientWidth), BW = z > 1 ? Math.min(3200, Math.round(cssW * devicePixelRatio)) : W, BH = Math.round(BW * H / W);
+  if (cv.width !== BW || cv.height !== BH) { cv.width = BW; cv.height = BH; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, BW, BH);
+  const u = BW / cssW, S = BW * z / W, small = cv.clientWidth < 560, px1 = (n) => n * u;
+  // colours: smoothed while a grid pixel is smaller than a screen pixel (shrinking), crisp squares (nearest neighbour) once it is bigger
+  ctx.imageSmoothingEnabled = S < 1; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(state.col.cv, ox, oy, W / z, H / z, 0, 0, BW, BH);
+  // order: roads (only over land), province borders, city dots, labels. Lines are drawn in grid units, widths given in screen px.
+  ctx.setTransform(S, 0, 0, S, -ox * S, -oy * S);
+  const w = (css) => css * u / S, bg = state.background;
+  const trace = (list) => { ctx.beginPath(); for (const l of list) { ctx.moveTo(l[0], l[1]); for (let j = 2; j < l.length; j += 2) ctx.lineTo(l[j], l[j + 1]); } ctx.stroke(); };
+  if (bg) {
+    ctx.save(); ctx.globalCompositeOperation = "source-atop"; ctx.lineCap = ctx.lineJoin = "round";
+    ctx.strokeStyle = `rgba(43,43,43,${small ? .25 : .4})`; ctx.lineWidth = w(.45); trace(bg.p);
+    ctx.strokeStyle = `rgba(43,43,43,${small ? .5 : .7})`; ctx.lineWidth = w(.9); trace(bg.a);
+    ctx.restore();
+  }
+  const seg = geometry(m.lab), x1 = ox + W / z + 1, y1 = oy + H / z + 1;
+  ctx.strokeStyle = `rgb(${BORDER})`; ctx.lineWidth = w(1); ctx.lineCap = "square"; ctx.beginPath();
+  for (let j = 0; j < seg.length; j += 4) if (seg[j] >= ox - 1 && seg[j] <= x1 && seg[j + 1] >= oy - 1 && seg[j + 1] <= y1) { ctx.moveTo(seg[j], seg[j + 1]); ctx.lineTo(seg[j + 2], seg[j + 3]); }
+  ctx.stroke();
+  if (bg) {
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = INK; ctx.lineWidth = w(.9);
+    for (const [x, y, sz] of bg.c) { ctx.beginPath(); ctx.arc(x, y, w([1.8, 2.6, 3.6][sz] * (small ? .8 : 1)), 0, 7); ctx.fill(); ctx.stroke(); }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // labels: every province gets its name, biggest first. A name that would overlap is moved (up, down, aside) to a free spot;
+  // if none is free it is still written, smaller, up to 50 provinces; beyond (départements) it is left out. Hover or click always gives the name.
+  // Names only on the map: population and the rest are in the card on hover.
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
+  const placed = [], hit = (r) => placed.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+  const fn = (wt, s) => `${wt} ${px1(s)}px ${FONT}`, cen = centres(), shown = new Set();
+  for (const q of m.names.map((_, i) => i).sort((a, b) => m.names[b].people - m.names[a].people)) {
+    const p = m.names[q], i = p.seat; if (!cen.n[i]) continue;
+    const x0 = (cen.x[i] - ox) * S, y0 = (cen.y[i] - oy) * S, dark = cls[q] === 0 || cls[q] === 4;
+    if (z > 1 && (x0 < -px1(40) || x0 > BW + px1(40) || y0 < -px1(20) || y0 > BH + px1(20))) continue; // anchor out of view
+    let done = null;
+    for (const scale of [1, .8]) {
+      const nameS = (small ? 10.5 : 13) * scale;
+      ctx.font = fn(700, nameS); const wn = ctx.measureText(p.name).width;
+      const half = wn / 2 + px1(4);
+      for (const [dx, dy] of [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const x = Math.min(Math.max(x0 + dx * (half + px1(2)), half), BW - half), y = Math.min(Math.max(y0 + dy * px1(nameS + 4), px1(nameS + 2)), BH - px1(small ? 9.5 * scale + 16 : 12 * scale + 16));
+        const wd = half - px1(2.5), r = [x - wd, y - px1(nameS), x + wd, y + px1(2)];
+        if (!hit(r)) { done = { x, y, r, nameS }; break; }
+      }
+      if (done || scale < 1 || m.names.length > 50) break;
+    }
+    if (!done) { if (m.names.length > 50) continue; // forced (fits nowhere): the small size at its own spot
+      done = { x: x0, y: y0, r: [0, 0, 0, 0], nameS: (small ? 10.5 : 13) * .8 }; }
+    placed.push(done.r); shown.add(p.name);
+    ctx.fillStyle = dark ? "#fff" : INK; ctx.strokeStyle = dark ? "rgba(18,18,18,.9)" : "rgba(255,255,255,.92)"; ctx.lineWidth = px1(dark ? 2.5 : 3);  // white names get a dark halo, as on the poster
+    ctx.font = fn(700, done.nameS); ctx.strokeText(p.name, done.x, done.y); ctx.fillText(p.name, done.x, done.y);
+  }
+  // towns: lighter and smaller than the provinces' names, a small dot beside each. The biggest first; one that would overlap anything is dropped.
+  const T = z >= 1.9 && towns();
+  if (T) {
+    const min = townMin(z), names = state.meta.label, list = [];
+    if (textW.size > 6000) textW.clear();
+    for (let t = 0; t < T.i.length && list.length < 400; t++) {
+      const i = T.i[t], pop = state.people[i]; if (pop < min) break;
+      const x = (T.x[t] - ox) * S, y = (T.y[t] - oy) * S; if (shown.has(names[i]) || x < 0 || y < 0 || x > BW || y > BH) continue;
+      const big = pop >= 50000, fs = px1((big ? 11.5 : 10.5) * (small ? .92 : 1)), r = T.r[t] ? px1(T.r[t] * (small ? .8 : 1)) : px1(1.7);
+      const key = fs + names[i]; let wt = textW.get(key); if (wt === undefined) { ctx.font = `400 ${fs}px ${FONT}`; textW.set(key, (wt = ctx.measureText(names[i]).width)); }
+      for (const side of [1, -1]) {
+        const tx = x + side * (r + px1(3)), q = side > 0 ? [x - r - px1(1), y - fs * .6, tx + wt + px1(2), y + fs * .6] : [tx - wt - px1(2), y - fs * .6, x + r + px1(1), y + fs * .6];
+        if (q[0] < 0 || q[2] > BW || q[1] < 0 || q[3] > BH || hit(q)) continue;
+        placed.push(q); list.push({ x, y, tx, side, r, own: !T.r[t], name: names[i], big, fs }); break;
+      }
+    }
+    ctx.textBaseline = "middle"; ctx.lineWidth = px1(2.4);
+    for (const t of list) {
+      if (t.own) { ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, 7); ctx.fillStyle = "#3a3a3a"; ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = px1(.8); ctx.fill(); ctx.stroke(); ctx.lineWidth = px1(2.4); }
+      ctx.textAlign = t.side > 0 ? "left" : "right"; ctx.font = `400 ${t.fs}px ${FONT}`;
+      ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.fillStyle = t.big ? "#2a2a2a" : "#4a4a4a";
+      ctx.strokeText(t.name, t.tx, t.y); ctx.fillText(t.name, t.tx, t.y);
+    }
+  }
+}
+
+// ---- zoom and pan ----
+// Wheel and pinch zoom towards the pointer; a drag moves the map; the buttons and keys do the same without a pointer.
+// Wheel zoom eases towards its target on requestAnimationFrame; drag and pinch follow the fingers at once.
+let anim = null, raf = 0, lastT = 0;
+const kick = () => { if (!raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); } };
+function frame(t) {
+  raf = 0; const { width: W, height: H } = state.meta; let more = false;
+  if (anim?.tween) { // back to all of France: 250 ms ease-out
+    const k = Math.min(1, (t - anim.t0) / 250), e = 1 - Math.pow(1 - k, 3);
+    view.z = Math.exp(Math.log(anim.z0) * (1 - e)); view.ox = anim.ox0 * (1 - e); view.oy = anim.oy0 * (1 - e);
+    if (k < 1) more = true; else anim = null;
+  } else if (anim) {
+    const dt = Math.min(50, t - lastT); lastT = t;
+    view.z *= Math.pow(anim.tz / view.z, 1 - Math.exp(-dt / 60));
+    if (Math.abs(Math.log(anim.tz / view.z)) < .004) view.z = anim.tz; else more = true;
+    view.ox = anim.gx - anim.fx * W / view.z; view.oy = anim.gy - anim.fy * H / view.z;
+    if (!more) anim = null;
+  }
+  render(); syncZoomUi(); if (more) kick();
+}
+// factor around the point (fx, fy) of the frame, each 0..1; the map point under it stays under it
+function zoomBy(factor, fx = .5, fy = .5) {
+  if (!state.meta) return;
+  const { width: W, height: H } = state.meta, tz = Math.min(ZMAX, Math.max(1, (anim && !anim.tween ? anim.tz : view.z) * factor));
+  const gx = view.ox + fx * W / view.z, gy = view.oy + fy * H / view.z;
+  if (reduced()) { anim = null; view.ox = gx - fx * W / tz; view.oy = gy - fy * H / tz; view.z = tz; kick(); return; }
+  anim = { gx, gy, fx, fy, tz }; kick();
+}
+function resetView() {
+  if (!zoomed()) return;
+  if (reduced()) { anim = null; view.z = 1; view.ox = view.oy = 0; kick(); return; }
+  anim = { tween: true, t0: performance.now(), z0: view.z, ox0: view.ox, oy0: view.oy }; kick();
+}
+function syncZoomUi() {
+  const cv = $("#map"), z = anim && !anim.tween ? anim.tz : view.z;
+  cv.classList.toggle("zoomed", zoomed()); $("#zreset").hidden = !zoomed();
+  $("#zin").disabled = z >= ZMAX - .01; $("#zout").disabled = !zoomed() && !(anim && anim.tz > 1);
+}
+$("#zin").onclick = () => zoomBy(1.6); $("#zout").onclick = () => zoomBy(1 / 1.6); $("#zreset").onclick = resetView;
+const frameAt = (e) => { const b = $("#map").getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+$("#map").addEventListener("wheel", (e) => {
+  if (!state.meta || !state.pixels) return;
+  if (e.deltaY > 0 && !zoomed() && !(anim && anim.tz > 1)) return; // all of France already: the page scrolls
+  e.preventDefault();
+  zoomBy(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? .01 : .0022)), ...frameAt(e));
+}, { passive: false });
+// pointers: one pointer drags (once zoomed in), two pinch. A move of more than a few px is a drag, not a click.
+const pts = new Map(); let pinch = null, moved = false, startAt = null;
+const panBy = (dx, dy) => { const b = $("#map").getBoundingClientRect(), { width: W, height: H } = state.meta; view.ox -= dx / b.width * W / view.z; view.oy -= dy / b.height * H / view.z; };
+$("#map").addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 1) { moved = false; startAt = { x: e.clientX, y: e.clientY }; }
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; moved = true; }
+  anim = null; $("#map").setPointerCapture?.(e.pointerId);
+});
+function onMove(e) {
+  const p = pts.get(e.pointerId); if (!p || !state.meta) return showTip(e); // nothing pressed: hover
+  if (pts.size >= 2 && pinch) {
+    p.x = e.clientX; p.y = e.clientY; const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const bx = $("#map").getBoundingClientRect(), { width: W, height: H } = state.meta;
+    const gx = view.ox + (pinch.x - bx.left) / bx.width * W / view.z, gy = view.oy + (pinch.y - bx.top) / bx.height * H / view.z;
+    view.z = Math.min(ZMAX, Math.max(1, view.z * d / pinch.d)); // the point between the fingers follows them
+    view.ox = gx - (mx - bx.left) / bx.width * W / view.z; view.oy = gy - (my - bx.top) / bx.height * H / view.z;
+    pinch = { d, x: mx, y: my }; tip.hidden = true; kick(); return;
+  }
+  if (!zoomed()) { p.x = e.clientX; p.y = e.clientY; return showTip(e); }
+  if (!moved && Math.hypot(e.clientX - startAt.x, e.clientY - startAt.y) < 6) return;
+  moved = true; tip.hidden = true; $("#map").classList.add("dragging");
+  panBy(e.clientX - p.x, e.clientY - p.y); p.x = e.clientX; p.y = e.clientY; kick();
+}
+const release = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) $("#map").classList.remove("dragging"); };
+$("#map").addEventListener("pointerup", release); $("#map").addEventListener("pointercancel", release);
+$("#map").addEventListener("keydown", (e) => {
+  const k = e.key, v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
+  if (k === "+" || k === "=") zoomBy(1.6); else if (k === "-" || k === "_") zoomBy(1 / 1.6); else if (k === "0") resetView();
+  else if (v && zoomed()) { anim = null; view.ox += v[0] * state.meta.width / view.z * .2; view.oy += v[1] * state.meta.height / view.z * .2; kick(); } else return;
+  e.preventDefault();
+});
+
 // hover (mouse) or click/tap: name, population and score of the province under the pointer
 const tip = $("#tip");
+// the commune pixel under the pointer, through the zoom: 0 outside France
+function pixelAt(e) {
+  const { width: W, height: H } = state.meta, [fx, fy] = frameAt(e);
+  const x = Math.floor(view.ox + fx * W / view.z), y = Math.floor(view.oy + fy * H / view.z);
+  return x >= 0 && y >= 0 && x < W && y < H ? state.pixels[y * W + x] : 0;
+}
 function showTip(e) {
   const m = state.maps[state.shown], cv = $("#map"); if (!m?.names || !m.lab || !state.pixels) return;
-  const box = cv.getBoundingClientRect(), x = Math.floor((e.clientX - box.left) * state.meta.width / box.width), y = Math.floor((e.clientY - box.top) * state.meta.height / box.height);
-  const a = x >= 0 && y >= 0 && x < state.meta.width && y < state.meta.height ? state.pixels[y * state.meta.width + x] : 0;
+  const a = pixelAt(e);
   if (!a) { tip.hidden = true; return; }
   if (e.pointerType === "mouse") { // hover fills the details card (beside or below the map) instead of a tooltip
     tip.hidden = true; const u = m.lab[a - 1];
@@ -318,17 +471,17 @@ function showTip(e) {
   const stage = cv.parentElement.getBoundingClientRect(), tw = tip.offsetWidth;
   tip.style.left = Math.min(Math.max(e.clientX - stage.left + 12, 0), stage.width - tw) + "px"; tip.style.top = (e.clientY - stage.top + 14) + "px";
 }
-$("#map").addEventListener("pointermove", showTip);
+$("#map").addEventListener("pointermove", onMove);
 $("#map").addEventListener("click", (e) => { // a click or tap opens the details card of the province under the pointer
-  const m = state.maps[state.shown], cv = $("#map"); if (!m?.names || !m.lab || !state.pixels) return;
-  const box = cv.getBoundingClientRect(), W = state.meta.width, x = Math.floor((e.clientX - box.left) * W / box.width), y = Math.floor((e.clientY - box.top) * state.meta.height / box.height);
-  const a = x >= 0 && y >= 0 && x < W && y < state.meta.height ? state.pixels[y * W + x] : 0;
+  if (moved) { moved = false; return; } // it was a drag or a pinch
+  const m = state.maps[state.shown]; if (!m?.names || !m.lab || !state.pixels) return;
+  const a = pixelAt(e);
   if (!a) return closeCard();
   tip.hidden = true; openCard(m.lab[a - 1], e);
 });
 $("#map").addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") tip.hidden = true; });
 let lastW = 0;
-new ResizeObserver(() => { const w = $("#map").clientWidth; if (Math.abs(w - lastW) > 8) { lastW = w; draw(); } }).observe($("#map"));
+new ResizeObserver(() => { const w = $("#map").clientWidth; if (Math.abs(w - lastW) > 8) { lastW = w; render(); } }).observe($("#map"));
 document.fonts?.ready.then(() => draw());
 
 // ---- details card: always there; filled by hovering (mouse) or tapping a province ----
@@ -385,7 +538,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220n")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220z")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();
@@ -395,7 +548,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
   { const cv = $("#map"), ctx = cv.getContext("2d"), img = ctx.createImageData(cv.width, cv.height), px = state.pixels; // France as a pale silhouette while the rest loads
     for (let i = 0; i < px.length; i++) if (px[i]) { img.data.set([232, 232, 232, 255], 4 * i); }
     ctx.putImageData(img, 0, 0); cv.classList.add("waiting"); $("#loading").classList.add("silhouette"); state.painted = true; state.fade = 300; }
-  fetch("data/background.json.gz").then(async (r) => { state.background = JSON.parse(new TextDecoder().decode(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); draw(); }).catch(() => {});
+  fetch("data/background.json.gz").then(async (r) => { state.background = JSON.parse(new TextDecoder().decode(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); draw(); }).catch(() => {}).finally(() => { state.bgDone = true; render(); });
+  gz(state.meta.files.people.file).then((b) => { state.people = new Float32Array(b); render(); }).catch(() => {}); // commune populations, for the town names when zoomed in
   for (const [key, f] of Object.entries(fixedMaps(state.meta.codes))) state.maps[key] = { lab: f.lab };
   for (const key of ["v2", "lisnard"]) state.maps[key] = { lab: new Int32Array(await gz(state.meta.maps[key].file)) };
   startMine(); renderMaps(); renderCard();

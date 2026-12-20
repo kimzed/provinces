@@ -129,7 +129,14 @@ footer { margin-top: 28px; padding-top: 14px; padding-bottom: 40px; border-top: 
 .chips button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .chips button:disabled { color: #767676; border-style: dashed; cursor: default; }
 .stage { position: relative; }
-#map { cursor: crosshair; }
+#map { cursor: crosshair; touch-action: pan-y; } /* one finger still scrolls the page; the map gets the pinch */
+#map.zoomed { cursor: grab; touch-action: none; } /* zoomed in: one finger moves the map */
+#map.zoomed.dragging { cursor: grabbing; }
+.zoomctl { position: absolute; top: 18px; right: 8px; z-index: 3; display: flex; flex-direction: column; gap: 4px; }
+.zoomctl button { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; font: 700 22px/1 var(--sans); color: var(--ink); background: rgba(255,255,255,.94); border: 1px solid var(--ink); border-radius: 3px; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.18); transition: background-color .15s, transform .15s var(--ease); }
+.zoomctl button[hidden] { display: none; }
+.zoomctl button:disabled { color: #8a8a8a; border-color: var(--rule); cursor: default; }
+.zoomctl button:active:not(:disabled) { transform: scale(.94); background: var(--wash); }
 .tip { position: absolute; z-index: 2; pointer-events: none; background: #fff; border: 1px solid var(--ink); border-radius: 3px; padding: 6px 10px; font-size: 14px; line-height: 1.35; box-shadow: 0 2px 8px rgba(0,0,0,.18); white-space: nowrap; }
 .tip b { display: block; font-size: 15px; }
 
@@ -173,6 +180,7 @@ footer { margin-top: 28px; padding-top: 14px; padding-bottom: 40px; border-top: 
   #ranking button.mv:hover:not(:disabled), .card .close:hover { background: var(--wash); }
   #draw:hover:not(:disabled) { background: #333; border-color: #333; }
   .chips button:hover:not(:disabled) { border-color: var(--ink); }
+  .zoomctl button:hover:not(:disabled) { background: var(--wash); }
   .howto:hover { color: var(--accent); }
 }
 button, .sw, .howto, summary { -webkit-tap-highlight-color: transparent; }
