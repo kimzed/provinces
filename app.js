@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220z";
+import { fixedMaps } from "./fixed.js?v=20261220y";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -45,7 +45,7 @@ const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up 
 const $ = (s) => document.querySelector(s);
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
-const worker = new Worker("worker.js?v=20261220z", { type: "module" });
+const worker = new Worker("worker.js?v=20261220y", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -226,19 +226,30 @@ function centres() {
 function towns() {
   if (state.towns) return state.towns;
   if (!state.people || !state.bgDone || !state.pixels) return null;
-  const c = centres(), P = state.people, ids = [], dots = state.background?.c || [], used = new Set();
-  for (let i = 0; i < P.length; i++) if (P[i] >= 1000 && c.n[i]) ids.push(i);
-  ids.sort((a, b) => P[b] - P[a]);
-  const x = new Float32Array(ids.length), y = new Float32Array(ids.length), r = new Float32Array(ids.length);
-  ids.forEach((i, t) => {
-    x[t] = c.x[i]; y[t] = c.y[i]; let best = -1, bd = 16;
-    dots.forEach((d, k) => { const dd = (d[0] - c.x[i]) ** 2 + (d[1] - c.y[i]) ** 2; if (dd < bd && !used.has(k)) { bd = dd; best = k; } });
+  const c = centres(), P = state.people, codes = state.meta.codes, dots = state.background?.c || [], used = new Set();
+  // Paris, Lyon and Marseille come as arrondissements, each named after the city: one town each, its people summed, placed at their weighted centre.
+  const city = (k) => (k.startsWith("751") ? "Paris" : k.startsWith("6938") ? "Lyon" : /^132(0|1)/.test(k) ? "Marseille" : null), groups = new Map(), list = [];
+  for (let i = 0; i < P.length; i++) {
+    if (!c.n[i]) continue; const g = city(codes[i]);
+    if (!g) { if (P[i] >= 1000) list.push({ i, p: P[i], x: c.x[i], y: c.y[i] }); continue; }
+    const o = groups.get(g) || (groups.set(g, { i, p: 0, x: 0, y: 0, top: 0 }), groups.get(g));
+    o.p += P[i]; o.x += c.x[i] * P[i]; o.y += c.y[i] * P[i]; if (P[i] > o.top) { o.top = P[i]; o.i = i; }
+  }
+  for (const o of groups.values()) if (o.p) list.push({ i: o.i, p: o.p, x: o.x / o.p, y: o.y / o.p });
+  list.sort((a, b) => b.p - a.p);
+  const n = list.length, x = new Float32Array(n), y = new Float32Array(n), r = new Float32Array(n), pop = new Float32Array(n);
+  list.forEach((o, t) => {
+    x[t] = o.x; y[t] = o.y; pop[t] = o.p; let best = -1, bd = 16;
+    dots.forEach((d, k) => { const dd = (d[0] - o.x) ** 2 + (d[1] - o.y) ** 2; if (dd < bd && !used.has(k)) { bd = dd; best = k; } });
     if (best >= 0) { used.add(best); x[t] = dots[best][0]; y[t] = dots[best][1]; r[t] = [1.8, 2.6, 3.6][dots[best][2]]; }
   });
-  return (state.towns = { i: Int32Array.from(ids), x, y, r });
+  return (state.towns = { i: Int32Array.from(list.map((o) => o.i)), x, y, r, pop });
 }
 // Smallest town named at a given zoom: big cities from about 2×, 10 000 and more from about 4×, then smaller ones as there is room.
-const townMin = (z) => (z < 1.9 ? Infinity : z < 3.8 ? 50000 : z < 5.2 ? 10000 : z < 6.6 ? 4000 : 1500);
+const townMin = (z) => (z < 1.9 ? Infinity : z < 3.8 ? 50000 : z < 5.5 ? 20000 : z < 7.2 ? 10000 : 5000);
+// Four sizes of town, so the eye sees the hierarchy: 100 000+, 50 000+, 20 000+, smaller. Size, weight, ink and dot all step down together.
+const townTier = (pop) => (pop >= 100000 ? 0 : pop >= 50000 ? 1 : pop >= 20000 ? 2 : 3);
+const TIER = [{ fs: 12.5, wt: 600, ink: "#161616", dot: 2.6 }, { fs: 11.5, wt: 600, ink: "#262626", dot: 2.1 }, { fs: 10.5, wt: 400, ink: "#333", dot: 1.8 }, { fs: 9.5, wt: 400, ink: "#555", dot: 1.4 }];
 
 // Province borders as segments along the pixel edges, worked out once per map (a line keeps its width at any zoom).
 const geomCache = new WeakMap();
@@ -347,21 +358,22 @@ function render() {
     const min = townMin(z), names = state.meta.label, list = [];
     if (textW.size > 6000) textW.clear();
     for (let t = 0; t < T.i.length && list.length < 400; t++) {
-      const i = T.i[t], pop = state.people[i]; if (pop < min) break;
+      const i = T.i[t], pop = T.pop[t]; if (pop < min) break;
       const x = (T.x[t] - ox) * S, y = (T.y[t] - oy) * S; if (shown.has(names[i]) || x < 0 || y < 0 || x > BW || y > BH) continue;
-      const big = pop >= 50000, fs = px1((big ? 11.5 : 10.5) * (small ? .92 : 1)), r = T.r[t] ? px1(T.r[t] * (small ? .8 : 1)) : px1(1.7);
-      const key = fs + names[i]; let wt = textW.get(key); if (wt === undefined) { ctx.font = `400 ${fs}px ${FONT}`; textW.set(key, (wt = ctx.measureText(names[i]).width)); }
+      const tr = TIER[townTier(pop)], fs = px1(tr.fs * (small ? .92 : 1)), r = T.r[t] ? px1(T.r[t] * (small ? .8 : 1)) : px1(tr.dot);
+      const key = tr.wt + "|" + fs + names[i]; let wt = textW.get(key); if (wt === undefined) { ctx.font = `${tr.wt} ${fs}px ${FONT}`; textW.set(key, (wt = ctx.measureText(names[i]).width)); }
+      const gx = px1(7), gy = px1(4); // breathing room around each name: fewer names, easier to read
       for (const side of [1, -1]) {
         const tx = x + side * (r + px1(3)), q = side > 0 ? [x - r - px1(1), y - fs * .6, tx + wt + px1(2), y + fs * .6] : [tx - wt - px1(2), y - fs * .6, x + r + px1(1), y + fs * .6];
         if (q[0] < 0 || q[2] > BW || q[1] < 0 || q[3] > BH || hit(q)) continue;
-        placed.push(q); list.push({ x, y, tx, side, r, own: !T.r[t], name: names[i], big, fs }); break;
+        placed.push([q[0] - gx, q[1] - gy, q[2] + gx, q[3] + gy]); list.push({ x, y, tx, side, r, own: !T.r[t], name: names[i], tr, fs }); break;
       }
     }
     ctx.textBaseline = "middle"; ctx.lineWidth = px1(2.4);
     for (const t of list) {
       if (t.own) { ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, 7); ctx.fillStyle = "#3a3a3a"; ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = px1(.8); ctx.fill(); ctx.stroke(); ctx.lineWidth = px1(2.4); }
-      ctx.textAlign = t.side > 0 ? "left" : "right"; ctx.font = `400 ${t.fs}px ${FONT}`;
-      ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.fillStyle = t.big ? "#2a2a2a" : "#4a4a4a";
+      ctx.textAlign = t.side > 0 ? "left" : "right"; ctx.font = `${t.tr.wt} ${t.fs}px ${FONT}`;
+      ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.fillStyle = t.tr.ink;
       ctx.strokeText(t.name, t.tx, t.y); ctx.fillText(t.name, t.tx, t.y);
     }
   }
@@ -538,7 +550,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220z")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220y")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();
