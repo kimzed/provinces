@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffffff'/%3E%3Cpath d='M8 7h13l4 5-1 8-5 6H11l-3-7z' fill='%232166ac'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/Lato-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Lato-Black.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=20261220m">
+<link rel="stylesheet" href="style.css?v=20261220n">
 </head>
 <body>
 <header class="masthead">
@@ -31,6 +31,12 @@
       </div>
       <aside id="card" class="card" aria-labelledby="cardTitle" aria-live="polite"></aside>
     </div>
+    <div class="score">
+      <p id="scoreLabel" class="score-label">Score de la carte par défaut</p>
+      <p id="scoreBig" class="score-big">–</p>
+      <p id="scoreRef" class="score-ref"></p>
+    </div>
+    <p class="hint">Moins de provinces : un score plus haut.</p>
   </section>
 
   <section class="controls" aria-label="Réglages">
@@ -56,12 +62,6 @@
     <button id="draw" disabled>Chargement des données…</button>
     <p id="status" class="hint" role="status" aria-live="polite"></p>
 
-    <div class="score">
-      <p id="scoreLabel" class="score-label">Score de la carte par défaut</p>
-      <p id="scoreBig" class="score-big">–</p>
-      <p id="scoreRef" class="score-ref"></p>
-    </div>
-    <p class="hint">Moins de provinces : un score plus haut.</p>
   </section>
 </main>
 
@@ -70,6 +70,6 @@
   <p class="note">Sources : Insee, IGN, SNCF et réseaux régionaux, BANATIC, Meta, ministère de l’Intérieur. Calcul : networkanalysis-ts (MIT). Typographie : Lato (OFL).</p>
 </footer>
 
-<script type="module" src="app.js?v=20261220m"></script>
+<script type="module" src="app.js?v=20261220n"></script>
 </body>
 </html>
