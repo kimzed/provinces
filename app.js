@@ -252,6 +252,16 @@ const townTier = (pop) => (pop >= 100000 ? 0 : pop >= 50000 ? 1 : pop >= 20000 ?
 const TIER = [{ fs: 12.5, wt: 600, ink: "#161616", dot: 2.6 }, { fs: 11.5, wt: 600, ink: "#262626", dot: 2.1 }, { fs: 10.5, wt: 400, ink: "#333", dot: 1.8 }, { fs: 9.5, wt: 400, ink: "#555", dot: 1.4 }];
 
 // Province borders as segments along the pixel edges, worked out once per map (a line keeps its width at any zoom).
+// Middle of each province's area (pixel centre), worked out once per map. Zoomed in, a province's name goes there,
+// so it no longer sits on its capital and the capital gets its own town name.
+const midCache = new WeakMap();
+function middles(lab, U) {
+  let g = midCache.get(lab); if (g) return g;
+  const px = state.pixels, W = state.meta.width, sx = new Float64Array(U), sy = new Float64Array(U), n = new Float64Array(U);
+  for (let k = 0; k < px.length; k++) { const a = px[k]; if (!a) continue; const u = lab[a - 1]; sx[u] += k % W; sy[u] += (k / W) | 0; n[u]++; }
+  g = { x: Array.from(sx, (v, u) => v / n[u] + .5), y: Array.from(sy, (v, u) => v / n[u] + .5), n };
+  midCache.set(lab, g); return g;
+}
 const geomCache = new WeakMap();
 function geometry(lab) {
   let g = geomCache.get(lab); if (g) return g;
@@ -331,8 +341,8 @@ function render() {
   const placed = [], hit = (r) => placed.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
   const fn = (wt, s) => `${wt} ${px1(s)}px ${FONT}`, cen = centres(), shown = new Set();
   for (const q of m.names.map((_, i) => i).sort((a, b) => m.names[b].people - m.names[a].people)) {
-    const p = m.names[q], i = p.seat; if (!cen.n[i]) continue;
-    const x0 = (cen.x[i] - ox) * S, y0 = (cen.y[i] - oy) * S, dark = cls[q] === 0 || cls[q] === 4;
+    const p = m.names[q], i = p.seat, mid = z >= 1.9 && middles(m.lab, m.names.length); if (mid ? !mid.n[q] : !cen.n[i]) continue;
+    const x0 = ((mid ? mid.x[q] : cen.x[i]) - ox) * S, y0 = ((mid ? mid.y[q] : cen.y[i]) - oy) * S, dark = cls[q] === 0 || cls[q] === 4;
     if (z > 1 && (x0 < -px1(40) || x0 > BW + px1(40) || y0 < -px1(20) || y0 > BH + px1(20))) continue; // anchor out of view
     let done = null;
     for (const scale of [1, .8]) {
@@ -359,7 +369,7 @@ function render() {
     if (textW.size > 6000) textW.clear();
     for (let t = 0; t < T.i.length && list.length < 400; t++) {
       const i = T.i[t], pop = T.pop[t]; if (pop < min) break;
-      const x = (T.x[t] - ox) * S, y = (T.y[t] - oy) * S; if (shown.has(names[i]) || x < 0 || y < 0 || x > BW || y > BH) continue;
+      const x = (T.x[t] - ox) * S, y = (T.y[t] - oy) * S; if (x < 0 || y < 0 || x > BW || y > BH) continue;
       const tr = TIER[townTier(pop)], fs = px1(tr.fs * (small ? .92 : 1)), r = T.r[t] ? px1(T.r[t] * (small ? .8 : 1)) : px1(tr.dot);
       const key = tr.wt + "|" + fs + names[i]; let wt = textW.get(key); if (wt === undefined) { ctx.font = `${tr.wt} ${fs}px ${FONT}`; textW.set(key, (wt = ctx.measureText(names[i]).width)); }
       const gx = px1(7), gy = px1(4); // breathing room around each name: fewer names, easier to read
