@@ -17,7 +17,7 @@ function classes(scores) {
   return { of: (x) => (Number.isNaN(x) ? -1 : idx[br.filter((b) => x >= b).length]), idx, labels };
 }
 // Maps one can look at: [key, button, title, unit].
-const MAPS = [["regions", "Régions actuelles", "Régions actuelles", "régions"], ["old", "Avant 2016", "Régions d’avant 2016", "régions"],
+const MAPS = [["regions", "Régions actuelles", "Régions actuelles", "régions"], ["old", "Régions avant 2016", "Régions d’avant 2016", "régions"],
   ["depts", "Départements", "Départements", "départements"], ["lisnard", "Lisnard", "Carte Lisnard", "provinces"],
   ["melenchon", "Mélenchon", "Écorégions LFI (carte montrée en juillet 2026)", "écorégions"], ["mine", "Ma carte", "Votre carte", "provinces"]];
 // Rankings ready to use: layers in order, the others switched off. The reasons are in README.md.
@@ -129,7 +129,7 @@ $("#draw").onclick = async () => {
   const r = await ask({ type: "draw", weights: weights(), target });
   state.mine = { lab: r.lab, names: r.names, score: r.score };
   state.maps.mine = state.mine; state.drawnWith = key; state.shown = "mine"; renderMaps();
-  $("#status").textContent = (r.k === target ? `${r.k} provinces` : `${r.k} provinces, le plus proche de ${target} que Leiden ait donné`) +
+  $("#status").textContent = (r.k === target ? `${r.k} provinces` : `${r.k} provinces, le plus proche de ${target} que l’algorithme ait donné`) +
     ` en ${((performance.now() - t0) / 1000).toFixed(0)} s.`;
   $("#draw").classList.remove("busy");
   $("#map").classList.add("fresh");
