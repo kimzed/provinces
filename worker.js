@@ -1,7 +1,7 @@
 // Loads the data once, then draws provinces and scores maps on request, off the page's main thread.
-import * as NA from "./vendor/networkanalysis.js?v=20261220c";
-import * as E from "./engine.js?v=20261220c";
-import { fixedMaps } from "./fixed.js?v=20261220c";
+import * as NA from "./vendor/networkanalysis.js?v=20261220h";
+import * as E from "./engine.js?v=20261220h";
+import { fixedMaps } from "./fixed.js?v=20261220h";
 
 let D, G;
 const gunzip = async (file) =>
@@ -17,7 +17,7 @@ const describe = (lab, weights, official) => { // official: names of fixed maps 
 
 onmessage = async ({ data: m }) => {
   if (m.type === "init") {
-    const meta = await (await fetch("data/meta.json")).json();
+    const meta = await (await fetch("data/meta.json?v=20261220h")).json();
     D = await E.loadData(meta, gunzip);
     D.official = {}; // regions, pre-2016 regions, départements: from the commune codes
     for (const [key, f] of Object.entries(fixedMaps(meta.codes))) { D.maps[key] = { lab: f.lab }; D.official[key] = f.names; }

@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220c";
+import { fixedMaps } from "./fixed.js?v=20261220h";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes qui traversent la limite", trains: "Trains qui desservent les deux",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -32,7 +32,7 @@ const fr = (x, d = 1) => x.toLocaleString("fr-FR", { minimumFractionDigits: d, m
 const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"}"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const worker = new Worker("worker.js?v=20261220c", { type: "module" });
+const worker = new Worker("worker.js?v=20261220h", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -250,6 +250,11 @@ function showTip(e) {
   const box = cv.getBoundingClientRect(), x = Math.floor((e.clientX - box.left) * state.meta.width / box.width), y = Math.floor((e.clientY - box.top) * state.meta.height / box.height);
   const a = x >= 0 && y >= 0 && x < state.meta.width && y < state.meta.height ? state.pixels[y * state.meta.width + x] : 0;
   if (!a) { tip.hidden = true; return; }
+  if (e.pointerType === "mouse") { // hover fills the details card (beside or below the map) instead of a tooltip
+    tip.hidden = true; const u = m.lab[a - 1];
+    if (!state.sel || state.sel.key !== state.shown || state.sel.u !== u) { state.sel = { key: state.shown, u }; renderCard(); draw(); }
+    return;
+  }
   const p = m.names[m.lab[a - 1]];
   tip.innerHTML = `<b>${p.name}</b>Population : ${fr(p.people / 1e6)}\u202fM<br>Score : ${Number.isFinite(p.score) ? fr(p.score) + " %" : "–"}` +
     (Number.isFinite(p.work) ? `<br>Travaillent dans leur province : ${fr(p.work, 0)}\u00a0%` : "");
@@ -271,13 +276,13 @@ let lastW = 0;
 new ResizeObserver(() => { const w = $("#map").clientWidth; if (Math.abs(w - lastW) > 8) { lastW = w; draw(); } }).observe($("#map"));
 document.fonts?.ready.then(() => draw());
 
-// ---- details card: opened by a click or tap on a province; the hover tooltip stays short ----
-const JOBS = [["Cadres", "#1f4e79"], ["Prof. intermédiaires", "#5b8fc4"], ["Employés", "#a9c4e2"], ["Ouvriers", "#c8693a"],
-  ["Artisans, commerce", "#d9a441"], ["Agriculteurs", "#6b9a4b"]];
+// ---- details card: always there; filled by hovering (mouse) or tapping a province ----
+const JOBS = [["Cadres", "#1f4e79"], ["Intermédiaires", "#5b8fc4"], ["Employés", "#a9c4e2"], ["Ouvriers", "#c8693a"],
+  ["Artisans", "#d9a441"], ["Agriculteurs", "#6b9a4b"]];
 const pct = (x, d = 1) => (Number.isFinite(x) ? `${fr(x, d)}\u00a0%` : "–");
 const eur = (x) => (Number.isFinite(x) ? `${fr(Math.round(x / 10) * 10, 0)}\u00a0€` : "–");
-function figure(label, value, ref, note) {
-  return `<div class="fig"><div class="l">${label}${note ? `<small>${note}</small>` : ""}${ref ? `<small>France : ${ref}</small>` : ""}</div><div class="v">${value}</div></div>`;
+function figure(label, value, ref, note) { // note: a footnote mark (*, **), explained at the bottom
+  return `<div class="fig"><span class="l">${label}${note ? `<sup>${note}</sup>` : ""}</span><span class="v">${value}</span><span class="r">${ref || ""}</span></div>`;
 }
 function jobBar(vals, cls) {
   const ok = vals.every(Number.isFinite);
@@ -286,33 +291,34 @@ function jobBar(vals, cls) {
 }
 function cardHTML(p) {
   const s = p.stats, f = state.france; if (!s || !f) return "";
-  const cover = Number.isFinite(s.povertyCover) && s.povertyCover < 60 ? `communes de 2\u202f000 habitants et plus, ${fr(s.povertyCover, 0)}\u00a0% de la population` : "communes de 2\u202f000 habitants et plus";
+  const cover = Number.isFinite(s.povertyCover) && s.povertyCover < 60 ? ` (ici ${fr(s.povertyCover, 0)}\u00a0% de la population)` : "";
   return `<button class="close" aria-label="Fermer le détail">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'}</button>
     <h3 id="cardTitle">${p.name}</h3>
     <p class="sub">${fr(p.people / 1e6)}\u202fM d’habitants${Number.isFinite(p.score) ? ` · score ${fr(p.score)}\u00a0%` : ""}</p>
+    <div class="fig head"><span></span><span class="v">Ici</span><span class="r">France</span></div>
     <section><h4>Revenus</h4>
-      ${figure("Niveau de vie médian", eur(s.income), eur(f.income), "moyenne des communes")}
-      ${figure("Taux de pauvreté", pct(s.poverty), pct(f.poverty), cover)}</section>
+      ${figure("Niveau de vie médian", eur(s.income), eur(f.income), "*")}
+      ${figure("Taux de pauvreté", pct(s.poverty), pct(f.poverty), "**")}</section>
     <section><h4>Emploi</h4>
-      ${figure("Travaillent dans leur province", pct(p.work, 0), "", "part des actifs qui y habitent")}
-      ${figure("Chômage", pct(s.unemployed), pct(f.unemployed), "au sens du recensement")}
+      ${figure("Travaillent dans la province", pct(p.work, 0), "")}
+      ${figure("Chômage", pct(s.unemployed), pct(f.unemployed), "***")}
       ${figure("Diplômés bac+3 ou plus", pct(s.graduates), pct(f.graduates))}
-      <div class="jobs"><div class="jt">Métiers exercés</div>${jobBar(s.jobs, "main")}${jobBar(f.jobs, "ref")}<div class="bl"><span>Province</span><span>France (barre fine)</span></div>
+      <div class="jobs"><div class="jt">Métiers <span>(barre fine : France)</span></div>${jobBar(s.jobs, "main")}${jobBar(f.jobs, "ref")}
       <ul>${JOBS.map(([n, c], i) => `<li><i style="background:${c}"></i>${n}<b>${pct(s.jobs[i], 0)}</b></li>`).join("")}</ul></div></section>
-    <section><h4>Population</h4>
-      ${figure("65 ans ou plus", pct(s.over65), pct(f.over65))}</section>
-    <section><h4>Logement et trajets</h4>
-      ${figure("Propriétaires de leur logement", pct(s.owners), pct(f.owners))}
-      ${figure("Locataires en logement social", pct(s.social), pct(f.social))}
-      ${figure("Vont au travail en voiture", pct(s.car), pct(f.car))}
-      ${figure("Vont au travail en transports en commun", pct(s.transit), pct(f.transit))}</section>
-    <p class="src">Source : Insee, recensement 2023 et Filosofi 2023.</p>`;
+    <section><h4>Population et logement</h4>
+      ${figure("65 ans ou plus", pct(s.over65), pct(f.over65))}
+      ${figure("Propriétaires", pct(s.owners), pct(f.owners))}
+      ${figure("Logement social", pct(s.social), pct(f.social))}</section>
+    <section><h4>Trajets domicile-travail</h4>
+      ${figure("En voiture", pct(s.car), pct(f.car))}
+      ${figure("En transports en commun", pct(s.transit), pct(f.transit))}</section>
+    <p class="src">* moyenne des communes · ** communes de 2\u202f000 habitants et plus${cover} · *** au sens du recensement. Source : Insee, recensement et Filosofi 2023.</p>`;
 }
 function renderCard() {
   const card = $("#card"), sel = state.sel, p = sel && sel.key === state.shown ? state.maps[state.shown]?.names?.[sel.u] : null;
-  if (!p) { card.hidden = true; $(".view").classList.remove("open"); return; }
-  card.innerHTML = cardHTML(p); card.hidden = false; $(".view").classList.add("open");
-  card.querySelector(".close").onclick = () => closeCard();
+  if (!p) { card.innerHTML = `<p class="hint">${matchMedia("(hover: hover)").matches ? "Passez la souris sur une province" : "Touchez une province"} pour voir ses chiffres.</p>`; return; }
+  card.innerHTML = cardHTML(p) || `<h3 id="cardTitle">${p.name}</h3><p class="hint">Chiffres en cours de chargement…</p>`;
+  const x = card.querySelector(".close"); if (x) x.onclick = () => closeCard();
 }
 function openCard(u, e) {
   const first = $("#card").hidden;
@@ -324,7 +330,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220h")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();
@@ -333,7 +339,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
   fetch("data/background.json.gz").then(async (r) => { state.background = JSON.parse(new TextDecoder().decode(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); draw(); }).catch(() => {});
   for (const [key, f] of Object.entries(fixedMaps(state.meta.codes))) state.maps[key] = { lab: f.lab };
   for (const key of ["v2", "lisnard"]) state.maps[key] = { lab: new Int32Array(await gz(state.meta.maps[key].file)) };
-  startMine(); renderMaps();
+  startMine(); renderMaps(); renderCard();
   $("#status").textContent = "Chargement des huit couches (environ 12 Mo)…";
   worker.postMessage({ type: "init" });
 })();
