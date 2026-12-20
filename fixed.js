@@ -20,15 +20,25 @@ const NEW = {
   "Pays de la Loire": ["Pays de la Loire"], "Provence-Alpes-Côte d’Azur": ["Provence-Alpes-Côte d’Azur"],
 };
 
+// Écorégions on the map LFI showed in July 2026 (La Grande Conversation, 26 Aug 2026, p. 2), read from the map: not a final plan.
+const LFI = {
+  "Nord-Somme": "59 62 80", "Seine-Manche": "02 10 14 27 50 51 60 61 75 76 77 78 89 91 92 93 94 95", "Bretagne": "22 29 35 56",
+  "Loire aval": "37 44 49 53 72 79 85 86", "Loire amont": "03 18 23 28 36 41 42 43 45 58 63",
+  "Rhin-Meuse": "08 52 54 55 57 67 68 88", "Saône": "21 25 39 69 70 71 90", "Rhône-Isère": "01 07 13 26 38 73 74 84",
+  "Dordogne-Charente": "15 16 17 19 24 46 87", "Adour-Garonne": "09 12 31 32 33 40 47 64 65 81 82",
+  "Ouest méditerranéen": "11 30 34 48 66", "Est méditerranéen": "04 05 06 83", "Corse": "2A 2B",
+};
+
 // codes (meta.codes) → { depts, old, regions }, each { lab: Int32Array, names: [group name per label] }
 export function fixedMaps(codes) {
   const deptName = Object.fromEntries(DEPTS.split("|").map((s) => [s.slice(0, 2), s.slice(3)]));
   const oldOf = {}; for (const [r, ds] of Object.entries(OLD)) for (const d of ds.split(" ")) oldOf[d] = r;
+  const lfiOf = {}; for (const [r, ds] of Object.entries(LFI)) for (const d of ds.split(" ")) lfiOf[d] = r;
   const newOf = {}; for (const [r, olds] of Object.entries(NEW)) for (const o of olds) newOf[o] = r;
   const by = (group) => {
     const names = [], idx = new Map();
     const lab = Int32Array.from(codes, (c) => { const g = group(c.slice(0, 2)); if (!idx.has(g)) { idx.set(g, names.length); names.push(g); } return idx.get(g); });
     return { lab, names };
   };
-  return { depts: by((d) => deptName[d]), old: by((d) => oldOf[d]), regions: by((d) => newOf[oldOf[d]]) };
+  return { depts: by((d) => deptName[d]), old: by((d) => oldOf[d]), regions: by((d) => newOf[oldOf[d]]), melenchon: by((d) => lfiOf[d]) };
 }

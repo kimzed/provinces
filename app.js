@@ -16,10 +16,10 @@ function classes(scores) {
   const labels = [`moins de ${br[0]} %`, ...br.slice(1).map((b, i) => `${br[i]} à ${b} %`), `${br[br.length - 1]} % et plus`];
   return { of: (x) => (Number.isNaN(x) ? -1 : idx[br.filter((b) => x >= b).length]), idx, labels };
 }
-// Maps one can look at: [key, button, title, unit]. Mélenchon's map is not in the data yet: its button stays disabled.
+// Maps one can look at: [key, button, title, unit].
 const MAPS = [["regions", "Régions actuelles", "Régions actuelles", "régions"], ["old", "Avant 2016", "Régions d’avant 2016", "régions"],
   ["depts", "Départements", "Départements", "départements"], ["lisnard", "Lisnard", "Carte Lisnard", "provinces"],
-  ["melenchon", "Mélenchon", "", ""], ["v2", "Notre carte", "Notre carte", "provinces"], ["mine", "Ma carte", "Votre carte", "provinces"]];
+  ["melenchon", "Mélenchon", "Écorégions LFI (carte montrée en juillet 2026)", "écorégions"], ["v2", "Notre carte", "Notre carte", "provinces"], ["mine", "Ma carte", "Votre carte", "provinces"]];
 // Rankings ready to use: layers in order, the others switched off. The reasons are in README.md.
 const PRESETS = [["Économie", ["commuting", "alliances", "roads", "trains"]], ["Humain", ["friends", "moving", "school", "votes"]],
   ["Transports", ["trains", "roads", "commuting"]]];
@@ -71,7 +71,6 @@ function renderMaps() {
   for (const [key, label] of MAPS) {
     if (key === "mine" && !state.mine) continue;
     const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", state.shown === key);
-    if (key === "melenchon") { b.disabled = true; b.title = "Carte pas encore disponible"; }
     b.onclick = () => { state.shown = key; renderMaps(); rescore(); dirty(); };
     box.append(b);
   }

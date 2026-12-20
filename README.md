@@ -10,5 +10,5 @@ Calcul : [networkanalysis-ts](https://github.com/CWTSLeiden/networkanalysis-ts) 
 
 ## Cartes fixes et classements prêts à l’emploi (v2)
 
-- Régions actuelles (13), régions d’avant 2016 (22) et départements (96) : calculés dans `fixed.js` à partir des deux premiers caractères du code de chaque commune ; chacun est noté avec le classement choisi. Lisnard : `data/map_lisnard.bin.gz`. Mélenchon : bouton désactivé, la carte n’est pas dans les données.
+- Régions actuelles (13), régions d’avant 2016 (22) et départements (96) : calculés dans `fixed.js` à partir des deux premiers caractères du code de chaque commune ; chacun est noté avec le classement choisi. Lisnard : `data/map_lisnard.bin.gz`. Mélenchon : les 13 écorégions de la carte montrée par LFI en juillet 2026 (reproduite dans La Grande Conversation, 26 août 2026, p. 2), départements entiers, dans `fixed.js` ; pas un découpage arrêté.
 - Classements (les autres liens sont décochés) : **Économie** = trajets domicile-travail, intercommunalités, routes, trains ; **Humain** = amitiés, déménagements, trajets domicile-école, votes ; **Transports** = trains, routes, trajets domicile-travail.
