@@ -1,8 +1,19 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220h";
+import { fixedMaps } from "./fixed.js?v=20261220i";
 const LAYERS = {
-  commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes qui traversent la limite", trains: "Trains qui desservent les deux",
+  commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes", trains: "Trains",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
+};
+// What each link is, behind the ⓘ button (same wording as the Substack's method section).
+const DEFS = {
+  commuting: "Personnes qui habitent une commune et travaillent dans l’autre. Insee, 2023.",
+  moving: "Personnes qui ont déménagé d’une commune à l’autre dans l’année. Insee, 2023.",
+  school: "Élèves et étudiants qui habitent une commune et étudient dans l’autre. Insee, 2023.",
+  alliances: "Communes membres d’un même groupement (intercommunalité, syndicat). BANATIC, 2026.",
+  friends: "Amitiés Facebook entre départements (Meta) : chaque commune reçoit celles de son département.",
+  votes: "Communes voisines qui ont voté de la même façon au 1er tour de la présidentielle 2022.",
+  roads: "Routes entre communes voisines. Les routes importantes comptent plus ; les autoroutes ne comptent pas. IGN, BD TOPO.",
+  trains: "Nombre de trains par jour entre deux communes desservies, d’après les horaires (SNCF, Transilien, réseaux régionaux).",
 };
 // Province colour = its own cohesion score, five fixed classes (same breaks whatever the ranking, so maps compare).
 // Poster palette (red = weak, dark blue = strong), drawn at 82 % opacity over white.
@@ -32,7 +43,7 @@ const fr = (x, d = 1) => x.toLocaleString("fr-FR", { minimumFractionDigits: d, m
 const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"}"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const worker = new Worker("worker.js?v=20261220h", { type: "module" });
+const worker = new Worker("worker.js?v=20261220i", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -49,10 +60,12 @@ function renderRanking() {
   state.order.forEach((k, r) => {
     const on = !state.off.has(k), li = document.createElement("li");
     li.style.setProperty("--w", on ? n - r : 0); li.classList.toggle("off", !on);
-    li.innerHTML = `<span class="w">${on ? n - r : "–"}</span><span class="name">${LAYERS[k]}</span>
+    const open = state.def === k;
+    li.innerHTML = `<span class="w">${on ? n - r : "–"}</span><span class="name">${LAYERS[k]}<button class="info" aria-label="Qu’est-ce que « ${LAYERS[k]} » ?" aria-expanded="${open}">i</button></span>
       <label class="sw"><input type="checkbox" ${on ? "checked" : ""} ${on && n === 1 ? "disabled" : ""} aria-label="Utiliser « ${LAYERS[k]} »"><span class="track"></span></label>
-      <button aria-label="Monter « ${LAYERS[k]} »" ${!on || r === 0 ? "disabled" : ""}>${CHEV(true)}</button><button aria-label="Descendre « ${LAYERS[k]} »" ${!on || r === n - 1 ? "disabled" : ""}>${CHEV(false)}</button>`;
-    const [up, down] = li.querySelectorAll("button");
+      <button class="mv" aria-label="Monter « ${LAYERS[k]} »" ${!on || r === 0 ? "disabled" : ""}>${CHEV(true)}</button><button class="mv" aria-label="Descendre « ${LAYERS[k]} »" ${!on || r === n - 1 ? "disabled" : ""}>${CHEV(false)}</button><p class="def" ${open ? "" : "hidden"}>${DEFS[k]}</p>`;
+    const [up, down] = li.querySelectorAll("button.mv");
+    li.querySelector(".info").onclick = () => { state.def = open ? null : k; renderRanking(); };
     up.onclick = () => move(r, -1); down.onclick = () => move(r, 1);
     li.querySelector("input").onchange = () => toggle(k);
     ol.append(li);
@@ -330,7 +343,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.se
 
 // ---- start ----
 (async () => {
-  state.meta = await (await fetch("data/meta.json?v=20261220h")).json();
+  state.meta = await (await fetch("data/meta.json?v=20261220i")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
   renderRanking(); renderPresets(); renderMaps(); dirty();

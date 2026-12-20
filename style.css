@@ -49,11 +49,15 @@ main { display: grid; gap: 4px 48px; align-items: start; padding-top: 6px; borde
 #ranking li::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 2px; width: calc(var(--w) / 8 * 100%); background: var(--accent); transition: width .35s var(--ease); }
 #ranking .w { font: 900 20px/1 var(--sans); color: var(--accent); text-align: center; font-variant-numeric: tabular-nums; }
 #ranking .name { padding-left: 6px; line-height: 1.25; }
-#ranking button { width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); border-radius: 50%; cursor: pointer; transition: background-color .15s, transform .15s var(--ease); }
-#ranking button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#ranking button:hover:not(:disabled) { background: var(--wash); }
-#ranking button:active:not(:disabled) { transform: scale(.9); }
-#ranking button:disabled { opacity: .25; cursor: default; }
+#ranking .info { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 6px; padding: 0; vertical-align: 1px; border: 1px solid var(--muted); border-radius: 50%; background: transparent; color: var(--muted); font: italic 700 11px/1 Georgia, serif; cursor: pointer; text-decoration: none; position: relative; }
+#ranking .info::before { content: ""; position: absolute; inset: -11px; } /* bigger tap area */
+#ranking .info:hover, #ranking .info[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+#ranking .def { grid-column: 1 / -1; margin: 2px 0 4px 36px; padding: 6px 10px; background: var(--wash); border-radius: 4px; font-size: 13.5px; line-height: 1.35; color: var(--ink); }
+#ranking button.mv { width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); border-radius: 50%; cursor: pointer; transition: background-color .15s, transform .15s var(--ease); }
+#ranking button.mv svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#ranking button.mv:hover:not(:disabled) { background: var(--wash); }
+#ranking button.mv:active:not(:disabled) { transform: scale(.9); }
+#ranking button.mv:disabled { opacity: .25; cursor: default; }
 
 .count { display: flex; align-items: center; gap: 14px; }
 .count input { flex: 1; accent-color: var(--accent); height: 40px; margin: 0; }
