@@ -64,10 +64,15 @@ export function buildGraph(D) {
     slotLo[e] = fill[lo[e]]++; neighbors[slotLo[e]] = hi[e];
     slotHi[e] = fill[hi[e]]++; neighbors[slotHi[e]] = lo[e];
   }
-  return { n, E, lo: Int32Array.from(lo), hi: Int32Array.from(hi), parts, first: deg, neighbors, slotLo, slotHi };
+  // each commune's say grows with its people, but only as the square root (a city 100 times bigger has 10 times more say):
+  // big flows count more, so the drawn maps keep more people's links inside, and Paris still cannot swallow the rest.
+  // Test 2026-12-20 (owner: "yes run the test", "it seems ok"): the 0-to-1 score rises at 13, 22, 29, 47 and 96 provinces.
+  const say = Float64Array.from(D.people, (p) => Math.sqrt(Math.max(p, 1))), mean = say.reduce((x, y) => x + y, 0) / n;
+  for (let i = 0; i < n; i++) say[i] /= mean;
+  return { n, E, lo: Int32Array.from(lo), hi: Int32Array.from(hi), parts, first: deg, neighbors, slotLo, slotHi, say };
 }
 
-// weighted sum; a layer a commune has no link in is left out of its sum (weights rescaled), then made symmetric
+// weighted sum; a layer a commune has no link in is left out of its sum (weights rescaled), times the commune's say, then made symmetric
 export function edgeWeights(G, weights) {
   const have = new Float64Array(G.n), w = new Float64Array(G.E);
   for (const k of LAYERS) { const h = G.parts[k].has; for (let i = 0; i < G.n; i++) have[i] += weights[k] * h[i]; }
@@ -76,7 +81,7 @@ export function edgeWeights(G, weights) {
     if (!wk) continue;
     for (let q = 0; q < eid.length; q++) {
       const e = eid[q];
-      w[e] += wk * (toLo[q] / have[G.lo[e]] + toHi[q] / have[G.hi[e]]);
+      w[e] += wk * (G.say[G.lo[e]] * toLo[q] / have[G.lo[e]] + G.say[G.hi[e]] * toHi[q] / have[G.hi[e]]);
     }
   }
   return w;
