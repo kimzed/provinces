@@ -1,14 +1,15 @@
 // Loads the data once, then draws provinces and scores maps on request, off the page's main thread.
-import * as NA from "./vendor/networkanalysis.js?v=20261219b";
-import * as E from "./engine.js?v=20261219b";
+import * as NA from "./vendor/networkanalysis.js?v=20261220a";
+import * as E from "./engine.js?v=20261220a";
+import { fixedMaps } from "./fixed.js?v=20261220a";
 
 let D, G;
 const gunzip = async (file) =>
   new Response((await fetch(`data/${file}`)).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 
-const describe = (lab, weights) => {
+const describe = (lab, weights, official) => { // official: names of fixed maps (regions, départements), else the biggest city
   const s = E.score(D, lab, weights);
-  const names = E.provinceNames(D, lab).map((p, u) => ({ ...p, score: s.province[u] }));
+  const names = E.provinceNames(D, lab).map((p, u) => ({ ...p, name: official ? official[u] : p.name, score: s.province[u] }));
   return { score: s.mean, names };
 };
 
@@ -16,12 +17,14 @@ onmessage = async ({ data: m }) => {
   if (m.type === "init") {
     const meta = await (await fetch("data/meta.json")).json();
     D = await E.loadData(meta, gunzip);
+    D.official = {}; // regions, pre-2016 regions, départements: from the commune codes
+    for (const [key, f] of Object.entries(fixedMaps(meta.codes))) { D.maps[key] = { lab: f.lab }; D.official[key] = f.names; }
     postMessage({ type: "status", text: "Building the network…" });
     G = E.buildGraph(D);
     postMessage({ type: "ready" });
   } else if (m.type === "score") { // the reference maps under the visitor's ranking
     const out = {};
-    for (const key of Object.keys(D.maps)) out[key] = describe(D.maps[key].lab, m.weights);
+    for (const key of m.keys) out[key] = describe(D.maps[key].lab, m.weights, D.official[key]);
     if (m.mine) out.mine = describe(m.mine, m.weights);
     postMessage({ type: "scores", id: m.id, out });
   } else if (m.type === "draw") {

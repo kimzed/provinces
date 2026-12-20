@@ -1,4 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
+import { fixedMaps } from "./fixed.js?v=20261220a";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes qui traversent la limite", trains: "Trains qui desservent les deux",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -15,6 +16,13 @@ function classes(scores) {
   const labels = [`moins de ${br[0]} %`, ...br.slice(1).map((b, i) => `${br[i]} à ${b} %`), `${br[br.length - 1]} % et plus`];
   return { of: (x) => (Number.isNaN(x) ? -1 : idx[br.filter((b) => x >= b).length]), idx, labels };
 }
+// Maps one can look at: [key, button, title, unit]. Mélenchon's map is not in the data yet: its button stays disabled.
+const MAPS = [["regions", "Régions actuelles", "Régions actuelles", "régions"], ["old", "Avant 2016", "Régions d’avant 2016", "régions"],
+  ["depts", "Départements", "Départements", "départements"], ["lisnard", "Lisnard", "Carte Lisnard", "provinces"],
+  ["melenchon", "Mélenchon", "", ""], ["v2", "Notre carte", "Notre carte", "provinces"], ["mine", "Ma carte", "Votre carte", "provinces"]];
+// Rankings ready to use: layers in order, the others switched off. The reasons are in README.md.
+const PRESETS = [["Économie", ["commuting", "alliances", "roads", "trains"]], ["Humain", ["friends", "moving", "school", "votes"]],
+  ["Transports", ["trains", "roads", "commuting"]]];
 const NODATA = [232, 232, 232];
 const FILL = CLASS_COLOURS.map((c) => [1, 3, 5].map((i) => Math.round(255 - 0.82 * (255 - parseInt(c.slice(i, i + 2), 16)))));
 const BORDER = [18, 18, 18], INK = "#121212";
@@ -24,9 +32,10 @@ const fr = (x, d = 1) => x.toLocaleString("fr-FR", { minimumFractionDigits: d, m
 const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"}"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const worker = new Worker("worker.js?v=20261219b", { type: "module" });
-const state = { order: [], maps: {}, shown: "v2", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
+const worker = new Worker("worker.js?v=20261220a", { type: "module" });
+const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
+const REF = "regions"; // a drawn map is compared with this one
 // TODO(owner): Substack URL of the "Comment ça marche" article. Empty = the link is shown but goes nowhere yet.
 const SUBSTACK_URL = "";
 let msgId = 0;
@@ -49,6 +58,24 @@ function renderRanking() {
     ol.append(li);
   });
 }
+function renderPresets() {
+  const box = $("#presets"); box.innerHTML = "<span class=\"hint\">Départ rapide :</span>";
+  for (const [name, on] of PRESETS) {
+    const b = document.createElement("button"); b.textContent = name;
+    b.onclick = () => { state.order = [...on, ...state.ourOrder.filter((k) => !on.includes(k))]; state.off = new Set(state.order.slice(on.length)); renderRanking(); rescore(); dirty(); };
+    box.append(b);
+  }
+}
+function renderMaps() {
+  const box = $("#maps"); box.innerHTML = "";
+  for (const [key, label] of MAPS) {
+    if (key === "mine" && !state.mine) continue;
+    const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", state.shown === key);
+    if (key === "melenchon") { b.disabled = true; b.title = "Carte pas encore disponible"; }
+    b.onclick = () => { state.shown = key; renderMaps(); rescore(); dirty(); };
+    box.append(b);
+  }
+}
 function move(r, d) {
   [state.order[r], state.order[r + d]] = [state.order[r + d], state.order[r]];
   renderRanking(); rescore(); dirty();
@@ -60,7 +87,7 @@ function toggle(k) {
   renderRanking(); rescore(); dirty();
   $("#ranking").querySelectorAll("li")[state.order.indexOf(k)].querySelector("input").focus();
 }
-const isDefault = () => state.shown === "v2" && state.off.size === 0 && JSON.stringify(state.order) === JSON.stringify(state.ourOrder) && +$("#count").value === DEFAULT_COUNT;
+const isDefault = () => state.shown === REF && state.off.size === 0 && JSON.stringify(state.order) === JSON.stringify(state.ourOrder) && +$("#count").value === DEFAULT_COUNT;
 function dirty() {
   const same = state.drawnWith === JSON.stringify([weights(), +$("#count").value]);
   $("#draw").disabled = !state.ready || same || $("#draw").classList.contains("busy");
@@ -78,15 +105,18 @@ worker.onmessage = ({ data: m }) => {
   if (pending[m.id]) { pending[m.id](m); delete pending[m.id]; }
 };
 
+const mapInfo = (key) => MAPS.find((x) => x[0] === key);
 // The map on screen is the visitor's (after a draw) or the default one; both are re-scored under the current ranking.
 async function rescore() {
   if (!state.ready) return;
-  const r = await ask({ type: "score", weights: weights(), mine: state.mine?.lab });
-  for (const key of ["v2", "mine"]) if (r.out[key]) state.maps[key] = { ...state.maps[key], ...r.out[key] };
-  const m = state.maps[state.shown], ref = state.maps.v2;
-  $("#scoreLabel").textContent = state.shown === "mine" ? "Score de votre carte" : "Score de la carte par défaut";
+  const shown = state.shown, mine = shown === "mine";
+  const r = await ask({ type: "score", weights: weights(), keys: [mine ? REF : shown], mine: mine ? state.mine.lab : undefined });
+  if (shown !== state.shown) return; // another map was picked meanwhile
+  for (const key of Object.keys(r.out)) state.maps[key] = { ...state.maps[key], ...r.out[key] };
+  const m = state.maps[shown], ref = state.maps[REF];
+  $("#scoreLabel").textContent = `Score : ${mapInfo(shown)[2].toLowerCase()}`;
   $("#scoreBig").textContent = Number.isFinite(m.score) ? fr(m.score) : "–";
-  $("#scoreRef").textContent = state.shown === "mine" ? `Carte par défaut, avec votre classement : ${fr(ref.score)} (${ref.names.length} provinces)` : "";
+  $("#scoreRef").textContent = mine ? `Régions actuelles, avec votre classement : ${fr(ref.score)}` : "";
   draw();
 }
 
@@ -97,7 +127,7 @@ $("#draw").onclick = async () => {
   const t0 = performance.now();
   const r = await ask({ type: "draw", weights: weights(), target });
   state.mine = { lab: r.lab, names: r.names, score: r.score };
-  state.maps.mine = state.mine; state.drawnWith = key; state.shown = "mine";
+  state.maps.mine = state.mine; state.drawnWith = key; state.shown = "mine"; renderMaps();
   $("#status").textContent = (r.k === target ? `${r.k} provinces` : `${r.k} provinces, le plus proche de ${target} que Leiden ait donné`) +
     ` en ${((performance.now() - t0) / 1000).toFixed(0)} s.`;
   $("#draw").classList.remove("busy");
@@ -106,9 +136,9 @@ $("#draw").onclick = async () => {
   if (matchMedia("(max-width: 899px)").matches) $("#map").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 };
 $("#reset").onclick = () => {
-  state.order = [...state.ourOrder]; state.off = new Set(); state.mine = null; delete state.maps.mine; state.drawnWith = null; state.shown = "v2";
+  state.order = [...state.ourOrder]; state.off = new Set(); state.mine = null; delete state.maps.mine; state.drawnWith = null; state.shown = REF;
   $("#count").value = DEFAULT_COUNT; $("#countOut").textContent = DEFAULT_COUNT; $("#status").textContent = "";
-  renderRanking(); rescore(); dirty();
+  renderRanking(); renderMaps(); rescore(); dirty();
 };
 
 // ---- legend ----
@@ -177,32 +207,58 @@ function draw() {
     ctx.fillStyle = "#fff"; ctx.strokeStyle = INK; ctx.lineWidth = px1(.9);
     for (const [x, y, sz] of bg.c) { ctx.beginPath(); ctx.arc(x, y, px1([1.8, 2.6, 3.6][sz] * (small ? .8 : 1)), 0, 7); ctx.fill(); ctx.stroke(); }
   }
-  // labels, biggest provinces first; one that would overlap loses its population line, then is dropped
+  // labels: every province gets its name, biggest first. A name that would overlap is moved (up, down, aside) to a free spot;
+  // if none is free it is still written, smaller, up to 50 provinces; beyond (départements) it is left out. Hover or click always gives the name.
+  // The population line is optional (checkbox "Plus de détails").
   ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
   const placed = [], hit = (r) => placed.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
-  const fn = (w, s) => `${w} ${px1(s)}px ${FONT}`;
+  const fn = (w, s) => `${w} ${px1(s)}px ${FONT}`, showPop = $("#showPop").checked;
   for (const u of m.names.map((_, i) => i).sort((a, b) => m.names[b].people - m.names[a].people)) {
     const p = m.names[u], i = p.seat; if (!g.sn[i]) continue;
-    let x = g.sx[i] / g.sn[i], y = g.sy[i] / g.sn[i]; const dark = cls[u] === 0 || cls[u] === 4;
-    const nameS = small ? 10.5 : 13, popS = small ? 9.5 : 12, pop = `${fr(p.people / 1e6)}\u202fM`;
-    ctx.font = fn(700, nameS); const wn = ctx.measureText(p.name).width;
-    ctx.font = fn(400, popS); const wp = ctx.measureText(pop).width;
-    // keep the label inside the canvas (Strasbourg, Ajaccio, Lille sit on the edge)
-    const half = Math.max(wn, wp) / 2 + px1(4), W = ctx.canvas.width, H = ctx.canvas.height;
-    x = Math.min(Math.max(x, half), W - half); y = Math.min(Math.max(y, px1(nameS + 2)), H - px1(popS + 16));
-    const box = (withPop) => { const w = Math.max(wn, withPop ? wp : 0) / 2 + px1(1.5); return [x - w, y - px1(nameS), x + w, y + (withPop ? px1(popS + 3) : px1(2))]; };
-    let withPop = true, r = box(true);
-    if (hit(r)) { withPop = false; r = box(false); if (hit(r)) continue; }
-    placed.push(r);
+    const x0 = g.sx[i] / g.sn[i], y0 = g.sy[i] / g.sn[i], dark = cls[u] === 0 || cls[u] === 4;
+    const pop = `${fr(p.people / 1e6)}\u202fM`;
+    let done = null;
+    for (const scale of [1, .8]) {
+      const nameS = (small ? 10.5 : 13) * scale, popS = (small ? 9.5 : 12) * scale;
+      ctx.font = fn(700, nameS); const wn = ctx.measureText(p.name).width;
+      ctx.font = fn(400, popS); const wp = ctx.measureText(pop).width;
+      const half = Math.max(wn, showPop ? wp : 0) / 2 + px1(4), W = ctx.canvas.width, H = ctx.canvas.height;
+      for (const [dx, dy] of [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const x = Math.min(Math.max(x0 + dx * (half + px1(2)), half), W - half), y = Math.min(Math.max(y0 + dy * px1(nameS + 4), px1(nameS + 2)), H - px1(popS + 16));
+        const w = half - px1(2.5), r = [x - w, y - px1(nameS), x + w, y + (showPop ? px1(popS + 3) : px1(2))];
+        if (!hit(r)) { done = { x, y, r, nameS, popS }; break; }
+      }
+      if (done || scale < 1 || m.names.length > 50) break;
+    }
+    if (!done) { if (m.names.length > 50) continue; // forced (fits nowhere): the small size at its own spot
+      const nameS = (small ? 10.5 : 13) * .8; done = { x: x0, y: y0, r: [0, 0, 0, 0], nameS, popS: (small ? 9.5 : 12) * .8 }; }
+    placed.push(done.r);
     ctx.fillStyle = dark ? "#fff" : INK; ctx.strokeStyle = dark ? "rgba(18,18,18,.9)" : "rgba(255,255,255,.92)"; ctx.lineWidth = px1(dark ? 2.5 : 3);  // white names get a dark halo, as on the poster
-    ctx.font = fn(700, nameS); ctx.strokeText(p.name, x, y); ctx.fillText(p.name, x, y);
-    if (withPop) { const dy = px1(small ? 11 : 14); ctx.font = fn(400, popS); ctx.strokeText(pop, x, y + dy); ctx.fillText(pop, x, y + dy); }
+    ctx.font = fn(700, done.nameS); ctx.strokeText(p.name, done.x, done.y); ctx.fillText(p.name, done.x, done.y);
+    if (showPop) { const dy = px1(done.nameS + 1.5); ctx.font = fn(400, done.popS); ctx.strokeText(pop, done.x, done.y + dy); ctx.fillText(pop, done.x, done.y + dy); }
   }
-  const title = state.shown === "mine" ? "Votre carte" : "Carte par défaut";
-  $("#mapTitle").textContent = `${title} : ${U} provinces`;
+  const [, , title, unit] = mapInfo(state.shown);
+  $("#mapTitle").textContent = `${title} : ${U} ${unit}`;
   cv.classList.remove("fresh");
-  cv.setAttribute("aria-label", `${title} : la France en ${U} provinces, colorées selon leur indice de cohésion`);
+  cv.setAttribute("aria-label", `${title} : la France en ${U} ${unit}, colorées selon leur indice de cohésion`);
 }
+// hover (mouse) or click/tap: name, population and score of the province under the pointer
+const tip = $("#tip");
+function showTip(e) {
+  const m = state.maps[state.shown], cv = $("#map"); if (!m?.names || !m.lab || !state.pixels) return;
+  const box = cv.getBoundingClientRect(), x = Math.floor((e.clientX - box.left) * state.meta.width / box.width), y = Math.floor((e.clientY - box.top) * state.meta.height / box.height);
+  const a = x >= 0 && y >= 0 && x < state.meta.width && y < state.meta.height ? state.pixels[y * state.meta.width + x] : 0;
+  if (!a) { tip.hidden = true; return; }
+  const p = m.names[m.lab[a - 1]];
+  tip.innerHTML = `<b>${p.name}</b>Population : ${fr(p.people / 1e6)}\u202fM<br>Score : ${Number.isFinite(p.score) ? fr(p.score) + " %" : "–"}`;
+  tip.hidden = false;
+  const stage = cv.parentElement.getBoundingClientRect(), tw = tip.offsetWidth;
+  tip.style.left = Math.min(Math.max(e.clientX - stage.left + 12, 0), stage.width - tw) + "px"; tip.style.top = (e.clientY - stage.top + 14) + "px";
+}
+$("#map").addEventListener("pointermove", showTip);
+$("#map").addEventListener("click", showTip);
+$("#map").addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") tip.hidden = true; });
+$("#showPop").onchange = () => draw();
 let lastW = 0;
 new ResizeObserver(() => { const w = $("#map").clientWidth; if (Math.abs(w - lastW) > 8) { lastW = w; draw(); } }).observe($("#map"));
 document.fonts?.ready.then(() => draw());
@@ -212,11 +268,12 @@ document.fonts?.ready.then(() => draw());
   state.meta = await (await fetch("data/meta.json")).json();
   const our = state.meta.our_weights;
   state.order = Object.keys(our).sort((a, b) => our[b] - our[a]); state.ourOrder = [...state.order];
-  renderRanking(); dirty();
+  renderRanking(); renderPresets(); renderMaps(); dirty();
   const gz = async (f) => new Response((await fetch(`data/${f}`)).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   state.pixels = new Uint16Array(await gz(state.meta.files.pixels.file));
   fetch("data/background.json.gz").then(async (r) => { state.background = JSON.parse(new TextDecoder().decode(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); draw(); }).catch(() => {});
-  state.maps.v2 = { lab: new Int32Array(await gz(state.meta.maps.v2.file)) };
+  for (const [key, f] of Object.entries(fixedMaps(state.meta.codes))) state.maps[key] = { lab: f.lab };
+  for (const key of ["v2", "lisnard"]) state.maps[key] = { lab: new Int32Array(await gz(state.meta.maps[key].file)) };
   $("#status").textContent = "Chargement des huit couches (environ 12 Mo)…";
   worker.postMessage({ type: "init" });
 })();

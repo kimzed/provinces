@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffffff'/%3E%3Cpath d='M8 7h13l4 5-1 8-5 6H11l-3-7z' fill='%232166ac'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/Lato-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Lato-Black.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=20261219b">
+<link rel="stylesheet" href="style.css?v=20261220a">
 </head>
 <body>
 <header class="masthead">
@@ -19,20 +19,37 @@
 
 <main>
   <section class="map" aria-label="Carte">
-    <h2 id="mapTitle" class="panel-title">Carte par défaut</h2>
+    <h2 id="mapTitle" class="panel-title">Régions actuelles</h2>
+    <div id="maps" class="chips" role="group" aria-label="Cartes à comparer"></div>
     <div class="key"><span class="key-name">Indice de cohésion</span><ul id="legend"></ul></div>
     <div class="key key2"><span class="key-name">Fond</span><ul id="legend2"></ul></div>
-    <canvas id="map" role="img" aria-label="Carte de la France découpée en provinces"></canvas>
+    <div class="stage">
+      <canvas id="map" role="img" aria-label="Carte de la France découpée en provinces"></canvas>
+      <div id="tip" class="tip" role="status" hidden></div>
+    </div>
+    <p class="hint">Survolez ou touchez une région pour voir son nom, sa population et son score.</p>
+    <details class="more"><summary>Plus de détails</summary>
+      <label><input type="checkbox" id="showPop"> Afficher la population sur la carte</label>
+    </details>
   </section>
 
   <section class="controls" aria-label="Réglages">
+    <details class="intro" open>
+      <summary>À quoi sert cette page ?</summary>
+      <p><b>Le but.</b> Regrouper les communes de France en provinces d’après leurs liens réels.</p>
+      <p><b>Comment.</b> Vous classez les liens et choisissez un nombre de provinces ; l’algorithme de Leiden regroupe, dans votre navigateur, les communes les plus liées.</p>
+      <p><b>Le score.</b> Pour chaque province, la part des liens qui restent à l’intérieur ; la carte reçoit la moyenne des provinces.</p>
+      <p><b>La cohésion</b> est un problème à plusieurs solutions : selon les liens qu’on privilégie, la carte change.</p>
+    </details>
+
     <h2><span class="n">1</span>Classez les liens</h2>
     <p class="hint">Le premier compte le plus. Décochez un lien pour l’exclure.</p>
+    <div id="presets" class="chips" role="group" aria-label="Classements prêts à l’emploi"></div>
     <ol id="ranking"></ol>
 
     <h2><span class="n">2</span>Nombre de provinces</h2>
     <div class="count">
-      <input id="count" type="range" min="15" max="50" value="29" aria-labelledby="countOut">
+      <input id="count" type="range" min="5" max="50" value="29" aria-labelledby="countOut">
       <output id="countOut" for="count">29</output>
     </div>
 
@@ -54,6 +71,6 @@
   <p class="note">Sources : Insee, IGN, SNCF et réseaux régionaux, BANATIC, Meta, ministère de l’Intérieur. Calcul : networkanalysis-ts (MIT). Typographie : Lato (OFL).</p>
 </footer>
 
-<script type="module" src="app.js?v=20261219b"></script>
+<script type="module" src="app.js?v=20261220a"></script>
 </body>
 </html>
