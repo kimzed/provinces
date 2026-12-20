@@ -21,6 +21,11 @@ export async function loadData(meta, getBuffer) {
   D.voteRows = await get(meta.files.vote_rows);
   D.voteW = await get(meta.files.vote_w);
   D.voteS = await get(meta.files.vote_s);
+  if (meta.insee) { // census 2023 counts (one row of n per column) and Filosofi means, see web_insee.py
+    const I = meta.insee, c = new Uint32Array(await getBuffer(I.counts.file)), m = new Float32Array(await getBuffer(I.means.file));
+    D.insee = { c: {}, med: m.subarray(0, D.n), pov: m.subarray(D.n, 2 * D.n) };
+    I.columns.forEach((name, i) => (D.insee.c[name] = c.subarray(i * D.n, (i + 1) * D.n)));
+  }
   D.maps = {};
   for (const [key, m] of Object.entries(meta.maps)) D.maps[key] = { names: m.names, lab: await get(m) };
   return D;
@@ -235,6 +240,32 @@ export function score(D, lab, weights) {
   const mean = ok.reduce((x, y) => x + y, 0) / ok.length;
   const layers = {}; for (const k of LAYERS) layers[k] = Array.from(res[k], (x) => 100 * x);
   return { mean, province: Array.from(province), layers };
+}
+
+// ---- province statistics: counts are summed per province then divided (exact); the two Filosofi figures cannot be
+// summed, so they are the mean of the communes where Insee publishes them, weighted by population ----
+export function provinceStats(D, lab, U) {
+  const I = D.insee; if (!I) return null;
+  const sum = {}; for (const k of Object.keys(I.c)) sum[k] = new Float64Array(U);
+  const med = new Float64Array(U), pov = new Float64Array(U), wm = new Float64Array(U), wp = new Float64Array(U);
+  for (let i = 0; i < D.n; i++) {
+    const u = lab[i]; for (const k in sum) sum[k][u] += I.c[k][i];
+    const p = I.c.pop[i];
+    if (I.med[i] === I.med[i]) { med[u] += I.med[i] * p; wm[u] += p; }
+    if (I.pov[i] === I.pov[i]) { pov[u] += I.pov[i] * p; wp[u] += p; }
+  }
+  const pc = (a, b) => (b > 0 ? 100 * a / b : NaN);
+  return Array.from({ length: U }, (_, u) => {
+    const x = (k) => sum[k][u], jobs = ["managers", "inter", "clerical", "workers", "craft", "farmers"].map((k) => x(k)), nj = jobs.reduce((a, b) => a + b, 0);
+    const homes = x("owners") + x("tenants") + x("free"), trips = x("t_none") + x("t_walk") + x("t_bike") + x("t_moto") + x("t_car") + x("t_pt");
+    return {
+      income: wm[u] > 0 ? med[u] / wm[u] : NaN, poverty: wp[u] > 0 ? pov[u] / wp[u] : NaN, povertyCover: pc(wp[u], x("pop")),
+      unemployed: pc(x("unemployed"), x("active_15_64")), graduates: pc(x("bac3_4") + x("bac5p"), x("educ_den")),
+      jobs: jobs.map((j) => pc(j, nj)), // managers, intermediate, clerical/service, manual, craftsmen, farmers
+      over65: pc(x("age_65_79") + x("age_80p"), x("pop")), owners: pc(x("owners"), homes), social: pc(x("social"), homes),
+      car: pc(x("t_car"), trips), transit: pc(x("t_pt"), trips),
+    };
+  });
 }
 
 // ---- province names: its biggest city (Paris, Lyon, Marseille: all arrondissements together) ----

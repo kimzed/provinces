@@ -1,5 +1,5 @@
 // Page: ranking, slider, map drawing. The computing happens in worker.js.
-import { fixedMaps } from "./fixed.js?v=20261220a";
+import { fixedMaps } from "./fixed.js?v=20261220c";
 const LAYERS = {
   commuting: "Trajets domicile-travail", moving: "Déménagements", roads: "Routes qui traversent la limite", trains: "Trains qui desservent les deux",
   alliances: "Intercommunalités partagées", friends: "Amitiés Facebook", school: "Trajets domicile-école", votes: "Votes semblables",
@@ -32,7 +32,7 @@ const fr = (x, d = 1) => x.toLocaleString("fr-FR", { minimumFractionDigits: d, m
 const CHEV = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"}"/></svg>`;
 
 const $ = (s) => document.querySelector(s);
-const worker = new Worker("worker.js?v=20261220a", { type: "module" });
+const worker = new Worker("worker.js?v=20261220c", { type: "module" });
 const state = { order: [], maps: {}, shown: "regions", meta: null, pixels: null, mine: null, drawnWith: null, ourOrder: [], off: new Set() };
 const DEFAULT_COUNT = 29;
 const REF = "regions"; // a drawn map is compared with this one
@@ -70,7 +70,7 @@ function renderMaps() {
   const box = $("#maps"); box.innerHTML = "";
   for (const [key, label] of MAPS) {
     const b = document.createElement("button"); b.textContent = label; b.setAttribute("aria-pressed", state.shown === key);
-    b.onclick = () => { state.shown = key; renderMaps(); rescore(); dirty(); };
+    b.onclick = () => { state.shown = key; closeCard(false); renderMaps(); rescore(); dirty(); };
     box.append(b);
   }
 }
@@ -98,7 +98,7 @@ const pending = {};
 const ask = (m) => new Promise((ok) => { m.id = ++msgId; pending[m.id] = ok; worker.postMessage(m); });
 worker.onmessage = ({ data: m }) => {
   if (m.type === "status") $("#status").textContent = WORKER_TEXT[m.text] || m.text;
-  if (m.type === "ready") { state.ready = true; $("#status").textContent = ""; dirty(); rescore(); }
+  if (m.type === "ready") { state.ready = true; state.france = m.france; $("#status").textContent = ""; dirty(); rescore(); }
   if (m.type === "progress") $("#status").textContent = `Essai ${m.tries} : ${m.k} provinces…`;
   if (pending[m.id]) { pending[m.id](m); delete pending[m.id]; }
 };
@@ -118,7 +118,7 @@ async function rescore() {
   $("#scoreLabel").textContent = `Score : ${mapInfo(shown)[2].toLowerCase()}`;
   $("#scoreBig").textContent = Number.isFinite(m.score) ? fr(m.score) : "–";
   $("#scoreRef").textContent = mine ? `Régions actuelles, avec votre classement : ${fr(ref.score)}` : "";
-  draw();
+  renderCard(); draw();
 }
 
 $("#count").oninput = () => { $("#countOut").textContent = $("#count").value; dirty(); };
@@ -127,7 +127,7 @@ $("#draw").onclick = async () => {
   $("#draw").disabled = true; $("#draw").classList.add("busy"); $("#draw").textContent = "Calcul en cours…"; $("#status").textContent = "Dessin en cours…";
   const t0 = performance.now();
   const r = await ask({ type: "draw", weights: weights(), target });
-  state.mine = { lab: r.lab, names: r.names, score: r.score };
+  closeCard(false); state.mine = { lab: r.lab, names: r.names, score: r.score };
   state.maps.mine = state.mine; state.drawnWith = key; state.shown = "mine"; renderMaps();
   $("#status").textContent = (r.k === target ? `${r.k} provinces` : `${r.k} provinces, le plus proche de ${target} que l’algorithme ait donné`) +
     ` en ${((performance.now() - t0) / 1000).toFixed(0)} s.`;
@@ -137,7 +137,7 @@ $("#draw").onclick = async () => {
   if (matchMedia("(max-width: 899px)").matches) $("#map").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 };
 $("#reset").onclick = () => {
-  state.order = [...state.ourOrder]; state.off = new Set(); state.drawnWith = null; startMine(); state.shown = REF;
+  state.order = [...state.ourOrder]; state.off = new Set(); state.drawnWith = null; closeCard(false); startMine(); state.shown = REF;
   $("#count").value = DEFAULT_COUNT; $("#countOut").textContent = DEFAULT_COUNT; $("#status").textContent = "";
   renderRanking(); renderMaps(); rescore(); dirty();
 };
@@ -187,11 +187,11 @@ function draw() {
   const borders = g.r[Math.max(1, Math.round(k * 0.4))];
   const sc = classes(m.names.map((p) => p.score)), cls = m.names.map((p) => sc.of(p.score));
   $("#legend").innerHTML = sc.labels.map((t, i) => `<li><i style="background:${CLASS_COLOURS[sc.idx[i]]}"></i>${t}</li>`).join("") + (cls.includes(-1) ? `<li><i style="background:#e8e8e8"></i>sans donnée</li>` : "");
-  const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H);
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H), sel = state.sel?.key === state.shown ? state.sel.u : -1;
   for (let i = 0; i < W * H; i++) {
     const a = px[i]; if (!a) continue;
-    const c = FILL[cls[m.lab[a - 1]]] || NODATA, o = 4 * i;
-    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    const u = m.lab[a - 1], c = FILL[cls[u]] || NODATA, o = 4 * i, f = u === sel ? .8 : 1; // the province whose card is open is a little darker
+    img.data[o] = c[0] * f; img.data[o + 1] = c[1] * f; img.data[o + 2] = c[2] * f; img.data[o + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   // order: fills, roads (only over land), province borders, city dots, labels
@@ -251,18 +251,76 @@ function showTip(e) {
   const a = x >= 0 && y >= 0 && x < state.meta.width && y < state.meta.height ? state.pixels[y * state.meta.width + x] : 0;
   if (!a) { tip.hidden = true; return; }
   const p = m.names[m.lab[a - 1]];
-  tip.innerHTML = `<b>${p.name}</b>Population : ${fr(p.people / 1e6)}\u202fM<br>Score : ${Number.isFinite(p.score) ? fr(p.score) + " %" : "–"}`;
+  tip.innerHTML = `<b>${p.name}</b>Population : ${fr(p.people / 1e6)}\u202fM<br>Score : ${Number.isFinite(p.score) ? fr(p.score) + " %" : "–"}` +
+    (Number.isFinite(p.work) ? `<br>Travaillent dans leur province : ${fr(p.work, 0)}\u00a0%` : "");
   tip.hidden = false;
   const stage = cv.parentElement.getBoundingClientRect(), tw = tip.offsetWidth;
   tip.style.left = Math.min(Math.max(e.clientX - stage.left + 12, 0), stage.width - tw) + "px"; tip.style.top = (e.clientY - stage.top + 14) + "px";
 }
 $("#map").addEventListener("pointermove", showTip);
-$("#map").addEventListener("click", showTip);
+$("#map").addEventListener("click", (e) => { // a click or tap opens the details card of the province under the pointer
+  const m = state.maps[state.shown], cv = $("#map"); if (!m?.names || !m.lab || !state.pixels) return;
+  const box = cv.getBoundingClientRect(), W = state.meta.width, x = Math.floor((e.clientX - box.left) * W / box.width), y = Math.floor((e.clientY - box.top) * state.meta.height / box.height);
+  const a = x >= 0 && y >= 0 && x < W && y < state.meta.height ? state.pixels[y * W + x] : 0;
+  if (!a) return closeCard();
+  tip.hidden = true; openCard(m.lab[a - 1], e);
+});
 $("#map").addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") tip.hidden = true; });
 $("#showPop").onchange = () => draw();
 let lastW = 0;
 new ResizeObserver(() => { const w = $("#map").clientWidth; if (Math.abs(w - lastW) > 8) { lastW = w; draw(); } }).observe($("#map"));
 document.fonts?.ready.then(() => draw());
+
+// ---- details card: opened by a click or tap on a province; the hover tooltip stays short ----
+const JOBS = [["Cadres", "#1f4e79"], ["Prof. intermédiaires", "#5b8fc4"], ["Employés", "#a9c4e2"], ["Ouvriers", "#c8693a"],
+  ["Artisans, commerce", "#d9a441"], ["Agriculteurs", "#6b9a4b"]];
+const pct = (x, d = 1) => (Number.isFinite(x) ? `${fr(x, d)}\u00a0%` : "–");
+const eur = (x) => (Number.isFinite(x) ? `${fr(Math.round(x / 10) * 10, 0)}\u00a0€` : "–");
+function figure(label, value, ref, note) {
+  return `<div class="fig"><div class="l">${label}${note ? `<small>${note}</small>` : ""}${ref ? `<small>France : ${ref}</small>` : ""}</div><div class="v">${value}</div></div>`;
+}
+function jobBar(vals, cls) {
+  const ok = vals.every(Number.isFinite);
+  return `<div class="bar ${cls}" role="img" aria-label="${ok ? JOBS.map(([n], i) => `${n} ${fr(vals[i], 0)} %`).join(", ") : "sans donnée"}">` +
+    (ok ? vals.map((v, i) => `<i style="width:${v}%;background:${JOBS[i][1]}"></i>`).join("") : "") + "</div>";
+}
+function cardHTML(p) {
+  const s = p.stats, f = state.france; if (!s || !f) return "";
+  const cover = Number.isFinite(s.povertyCover) && s.povertyCover < 60 ? `communes de 2\u202f000 habitants et plus, ${fr(s.povertyCover, 0)}\u00a0% de la population` : "communes de 2\u202f000 habitants et plus";
+  return `<button class="close" aria-label="Fermer le détail">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'}</button>
+    <h3 id="cardTitle">${p.name}</h3>
+    <p class="sub">${fr(p.people / 1e6)}\u202fM d’habitants${Number.isFinite(p.score) ? ` · score ${fr(p.score)}\u00a0%` : ""}</p>
+    <section><h4>Revenus</h4>
+      ${figure("Niveau de vie médian", eur(s.income), eur(f.income), "moyenne des communes")}
+      ${figure("Taux de pauvreté", pct(s.poverty), pct(f.poverty), cover)}</section>
+    <section><h4>Emploi</h4>
+      ${figure("Travaillent dans leur province", pct(p.work, 0), "", "part des actifs qui y habitent")}
+      ${figure("Chômage", pct(s.unemployed), pct(f.unemployed), "au sens du recensement")}
+      ${figure("Diplômés bac+3 ou plus", pct(s.graduates), pct(f.graduates))}
+      <div class="jobs"><div class="jt">Métiers exercés</div>${jobBar(s.jobs, "main")}${jobBar(f.jobs, "ref")}<div class="bl"><span>Province</span><span>France (barre fine)</span></div>
+      <ul>${JOBS.map(([n, c], i) => `<li><i style="background:${c}"></i>${n}<b>${pct(s.jobs[i], 0)}</b></li>`).join("")}</ul></div></section>
+    <section><h4>Population</h4>
+      ${figure("65 ans ou plus", pct(s.over65), pct(f.over65))}</section>
+    <section><h4>Logement et trajets</h4>
+      ${figure("Propriétaires de leur logement", pct(s.owners), pct(f.owners))}
+      ${figure("Locataires en logement social", pct(s.social), pct(f.social))}
+      ${figure("Vont au travail en voiture", pct(s.car), pct(f.car))}
+      ${figure("Vont au travail en transports en commun", pct(s.transit), pct(f.transit))}</section>
+    <p class="src">Source : Insee, recensement 2023 et Filosofi 2023.</p>`;
+}
+function renderCard() {
+  const card = $("#card"), sel = state.sel, p = sel && sel.key === state.shown ? state.maps[state.shown]?.names?.[sel.u] : null;
+  if (!p) { card.hidden = true; $(".view").classList.remove("open"); return; }
+  card.innerHTML = cardHTML(p); card.hidden = false; $(".view").classList.add("open");
+  card.querySelector(".close").onclick = () => closeCard();
+}
+function openCard(u, e) {
+  const first = $("#card").hidden;
+  state.sel = { key: state.shown, u }; renderCard(); draw();
+  if (first && matchMedia("(max-width: 1099px)").matches) $("#card").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+function closeCard(redraw = true) { if (!state.sel) return; state.sel = null; renderCard(); if (redraw) draw(); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sel) closeCard(); });
 
 // ---- start ----
 (async () => {
